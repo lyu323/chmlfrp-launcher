@@ -5,21 +5,21 @@
 
 > 非官方项目，与 ChmlFrp 官方无隶属关系。采用 [MIT](LICENSE) 许可。
 
-**包名 `net.lyu323.chmlfrp` 保持不变**：v3.3.1 可**直接覆盖安装 v3.2.0**，令牌、配置、主题与隧道缓存全部保留。
+**包名 `net.lyu323.chmlfrp` 保持不变**：v3.3.2 可**直接覆盖安装 v3.2.0**，令牌、配置、主题与隧道缓存全部保留。
 
 ## 下载
 
-[Releases](https://github.com/lyu323/chmlfrp-launcher/releases) · 当前版本 **v3.3.1**
+[Releases](https://github.com/lyu323/chmlfrp-launcher/releases) · 当前版本 **v3.3.2**
 
 | 文件 | 适用 |
 | --- | --- |
-| `ChmlFrpLauncher-v3.3.1-arm64.apk` | 推荐，绝大多数现代安卓手机（arm64-v8a） |
-| `ChmlFrpLauncher-v3.3.1-allarch.apk` | arm64 / armeabi-v7a / x86_64 |
-| `ChmlFrpLauncher-v3.3.1-source.zip` | 与本仓库一致的源码快照（MIT，零二进制、零密钥） |
+| `ChmlFrpLauncher-v3.3.2-arm64.apk` | 推荐，绝大多数现代安卓手机（arm64-v8a） |
+| `ChmlFrpLauncher-v3.3.2-allarch.apk` | arm64 / armeabi-v7a / x86_64 |
+| `ChmlFrpLauncher-v3.3.2-source.zip` | 与本仓库一致的源码快照（MIT，零二进制、零密钥） |
 
 两个架构 APK 内置同一套检查更新，都连接本仓库 Releases；同一签名证书，可互相覆盖安装。
 
-## 检查更新 · 本地下载 · 更新日志（v3.3.1）
+## 检查更新 · 本地下载 · 更新日志（v3.3.2）
 
 **启动后自动检查一次**：App 启动几秒后访问本仓库公开接口
 `https://api.github.com/repos/lyu323/chmlfrp-launcher/releases/latest`：
@@ -37,7 +37,7 @@
 
 ## 3D 动态启动特效（可关闭）
 
-v3.3.1 新增纯 Canvas 手写、零第三方依赖的启动界面：透视投影的旋转线框二十面体（三层描边辉光）、外层反向立方体、三条倾斜光环、60 个环绕粒子、中心光晕、扫描光带、应用名与呼吸进度条，约 2.3 秒后淡出。
+v3.3.2 新增纯 Canvas 手写、零第三方依赖的启动界面：透视投影的旋转线框二十面体（三层描边辉光）、外层反向立方体、三条倾斜光环、60 个环绕粒子、中心光晕、扫描光带、应用名与呼吸进度条，约 2.3 秒后淡出。
 
 **设置 → 版本更新 → 「3D 动态启动特效」可关闭**，关闭后启动更快、更省电；特效加载失败也不影响主流程。
 
@@ -105,10 +105,29 @@ bash build.sh
 项目主页、下载与反馈入口统一使用 GitHub 地址：https://github.com/lyu323/chmlfrp-launcher
 
 
-## v3.3.1 · 同步统一启动器 v4.0.7
+## v3.3.2 · 同步统一启动器 v4.0.7
 
 - 新增 `AppInfo`：版本单一来源 + 能力清单 + 运行时版本自检
 - 设置页新增「🔍 版本自检」，自动识别模块版本、系统已装版本、ABI、内核架构
 - 修版本不一致：`UpdateChecker.APP_VERSION` 改为读 `AppInfo.VERSION`
 - 新增 `package-info.java` / `CODE_GUIDE.md` / 源码「【新手导读】」注释
 - 与统一隧道启动器 v4.0.7 的能力清单、自检逻辑保持同步
+
+
+## 🔗 三仓库互链 · 5 个版本（同一轮发布）
+
+| 分组 | APK | 大小 | 直链 |
+| --- | --- | --- | --- |
+| 统一 2 版 | `UnifiedLauncher-v4.0.8.apk` 主包 | 12 MB | https://github.com/lyu323/unified-launcher/releases/download/v4.0.8/UnifiedLauncher-v4.0.8.apk |
+| 统一 2 版 | `UnifiedLauncher-v4.0.8-allabi.apk` | 30 MB | https://github.com/lyu323/unified-launcher/releases/download/v4.0.8/UnifiedLauncher-v4.0.8-allabi.apk |
+| chm 2 版 | `ChmlFrpLauncher-v3.3.2-arm64.apk` | 13 MB | https://github.com/lyu323/chmlfrp-launcher/releases/download/v3.3.2/ChmlFrpLauncher-v3.3.2-arm64.apk |
+| chm 2 版 | `ChmlFrpLauncher-v3.3.2-allarch.apk` | 41 MB | https://github.com/lyu323/chmlfrp-launcher/releases/download/v3.3.2/ChmlFrpLauncher-v3.3.2-allarch.apk |
+| cpo 1 版 | `CpolarLauncher-v1.4.2.apk` | 34 MB | https://github.com/lyu323/cpolar-launcher/releases/download/v1.4.2/CpolarLauncher-v1.4.2.apk |
+
+- 🏠 [统一隧道启动器 · v4.0.8（2 个 APK）](https://github.com/lyu323/unified-launcher)
+- 📦 [ChmlFrp 启动器 · v3.3.2（2 个 APK）](https://github.com/lyu323/chmlfrp-launcher)
+- 🌐 [Cpolar 启动器 · v1.4.2（1 个仓库）](https://github.com/lyu323/cpolar-launcher)
+- 🗄 [归档 Release（历史 APK + 全部源码）](https://github.com/lyu323/unified-launcher/releases/tag/archive)
+
+三个仓库同一轮同步发版，App 内也有「📦 全版本下载中心 / 相关版本」页可直接打开直链。
+主包 / `-allabi` 的唯一区别是多带几份内核，代码、dex、功能、签名、权限完全相同。

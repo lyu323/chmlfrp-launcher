@@ -1,3 +1,9 @@
+## v3.3.2 · 同步统一启动器 v4.0.8
+
+- UI 优化：`Ui.heroCard()` / `Ui.chip()` / `Ui.sectionBar()`，设置页加渐变 hero 卡
+- 新增 `RelatedLinks` 与「📦 相关版本」页：5 个 APK + 3 个仓库互链
+- 版本号四处一致；三个仓库同一轮发布
+
 ## v3.3.1 · 同步统一启动器 v4.0.7
 
 - 版本单一来源 `AppInfo`，修 UpdateChecker 与 Manifest 版本号不一致

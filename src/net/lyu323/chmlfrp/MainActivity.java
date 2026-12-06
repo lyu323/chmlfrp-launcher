@@ -1485,7 +1485,22 @@ public class MainActivity extends Activity {
                     @Override public void onClick(View v) { openNotificationSettings(); }
                 })));
 
-        c.addView(Ui.section(this, "版本更新"), Ui.gap(this, 8));
+        // v4.0.8 UI 优化：渐变 hero 卡 + 徽章 + 带色条分区，三个仓库同步
+        LinearLayout hero = Ui.heroCard(this, "🚀 " + AppInfo.NAME + " · v" + AppInfo.VERSION,
+                "三仓库同步更新 · 版本自检 · 全版本互链");
+        LinearLayout chips = new LinearLayout(this);
+        chips.setOrientation(LinearLayout.HORIZONTAL);
+        chips.setPadding(0, Ui.dp(this, 10), 0, 0);
+        chips.addView(Ui.chip(this, "v" + AppInfo.VERSION),
+                new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        cp.leftMargin = Ui.dp(this, 6);
+        chips.addView(Ui.chip(this, "三仓库互链"), cp);
+        hero.addView(chips);
+        c.addView(hero, Ui.gap(this, 10));
+        c.addView(Ui.sectionBar(this, "版本更新"), Ui.gap(this, 8));
         LinearLayout upd = Ui.card(this);
         upd.addView(Ui.osTip(this,
                 "启动后自动检查一次更新（有新版本才弹窗、不强制、同一版本只提醒一次，可在下面关闭）；"
@@ -1502,6 +1517,11 @@ public class MainActivity extends Activity {
         upd.addView(Ui.button(this, "🔍 版本自检（自动识别）", 1,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { appInfoCheck(); }
+                }), Ui.gap(this, 6));
+        // v4.0.8：统一 2 版 + chm 2 版 + cpo 1 版，三仓库互链
+        upd.addView(Ui.button(this, "📦 相关版本 / 三仓库互链（5 个 APK）", 1,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { relatedVersions(); }
                 }), Ui.gap(this, 6));
         upd.addView(Ui.row(this,
                 Ui.button(this, "在 GitHub 点个 Star", 2, new View.OnClickListener() {
@@ -3335,6 +3355,70 @@ public class MainActivity extends Activity {
                                     getSystemService(android.content.Context.CLIPBOARD_SERVICE);
                             if (cm != null) cm.setText(rep);
                             toast("报告已复制");
+                        }
+                    })
+                    .setNegativeButton("关闭", null)
+                    .show();
+        } catch (Throwable t) { toast("读取失败"); }
+    }
+
+
+    /**
+     * v4.0.8：📦 相关版本 / 三仓库互链。
+     * 列出统一 2 版 + chm 2 版 + cpo 1 版共 5 个 APK 与 3 个仓库主页，
+     * 从任意一个独立启动器都能走到另外两个。
+     */
+    private void relatedVersions() {
+        try {
+            android.widget.LinearLayout box2 = new android.widget.LinearLayout(this);
+            box2.setOrientation(android.widget.LinearLayout.VERTICAL);
+            int pad = Ui.dp(this, 8);
+            box2.setPadding(pad, pad, pad, pad);
+
+            android.widget.TextView head = new android.widget.TextView(this);
+            head.setText("📦 全版本互链 · 统一 2 版 + chm 2 版 + cpo 1 版\n"
+                    + "三个仓库同一轮同步发布，点条目打开对应 Release 直链");
+            head.setTextSize(12);
+            head.setTextColor(Ui.MUTED);
+            head.setPadding(0, 0, 0, Ui.dp(this, 8));
+            box2.addView(head);
+
+            android.widget.LinearLayout list = new android.widget.LinearLayout(this);
+            list.setOrientation(android.widget.LinearLayout.VERTICAL);
+            for (int i = 0; i < RelatedLinks.APK.length; i++) {
+                final String[] a = RelatedLinks.APK[i];
+                list.addView(Ui.button(this, "⬇  " + a[0] + " · " + a[1] + " · " + a[4], 1,
+                        new View.OnClickListener() {
+                            @Override public void onClick(View v) { openGithub(RelatedLinks.url(a)); }
+                        }), Ui.gap(this, 4));
+            }
+            android.widget.TextView sec = Ui.sectionBar(this, "三个仓库");
+            sec.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 4));
+            list.addView(sec);
+            for (int i = 0; i < RelatedLinks.REPOS.length; i++) {
+                final String[] r = RelatedLinks.REPOS[i];
+                list.addView(Ui.button(this, r[0], 2, new View.OnClickListener() {
+                    @Override public void onClick(View v) { openGithub(r[1]); }
+                }), Ui.gap(this, 4));
+            }
+            android.widget.TextView tip = new android.widget.TextView(this);
+            tip.setText("主包 / -allabi 的唯一区别是多带几份内核；代码、dex、功能、签名、权限完全相同。");
+            tip.setTextSize(11);
+            tip.setTextColor(Ui.MUTED);
+            tip.setPadding(0, Ui.dp(this, 10), 0, 0);
+            list.addView(tip);
+            box2.addView(list);
+
+            new GlassDialog.Builder(this)
+                    .setTitle("📦 相关版本 / 三仓库互链")
+                    .setTip("统一 2 · chm 2 · cpo 1", 2)
+                    .setView(box2)
+                    .setPositiveButton("复制全部链接", new android.content.DialogInterface.OnClickListener() {
+                        @Override public void onClick(android.content.DialogInterface d, int w) {
+                            android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                                    getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                            if (cm != null) cm.setText(RelatedLinks.report());
+                            toast("链接清单已复制");
                         }
                     })
                     .setNegativeButton("关闭", null)

@@ -90,6 +90,68 @@ public final class Ui {
         return g;
     }
 
+
+    /* ==================== v4.0.8 UI 优化（三个仓库同步） ==================== */
+
+    /**
+     * hero 渐变卡：把「本轮新东西」提到设置页第一眼。
+     * 用主题色 HEADER_START / HEADER_END，浅色与深色主题都清晰。
+     */
+    public static LinearLayout heroCard(Context c, String title, String sub) {
+        LinearLayout l = new LinearLayout(c);
+        l.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable g = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{HEADER_START, HEADER_END});
+        g.setCornerRadius(dp(c, 20));
+        l.setBackground(g);
+        l.setPadding(dp(c, 16), dp(c, 15), dp(c, 16), dp(c, 15));
+
+        TextView t = new TextView(c);
+        t.setText(title);
+        t.setTextSize(16);
+        t.setTextColor(0xFFFFFFFF);
+        t.setTypeface(null, Typeface.BOLD);
+        l.addView(t);
+
+        TextView s = new TextView(c);
+        s.setText(sub);
+        s.setTextSize(12);
+        s.setTextColor(0xFFD6E9FF);
+        s.setPadding(0, dp(c, 5), 0, 0);
+        l.addView(s);
+        return l;
+    }
+
+    /** 圆角徽章：版本号 / 状态标签，替代一行灰字。 */
+    public static TextView chip(Context c, String s) {
+        TextView t = new TextView(c);
+        t.setText(s);
+        t.setTextSize(11);
+        t.setTextColor(DARK ? 0xFFCFE8FF : BLUE_DARK);
+        t.setBackground(roundStroke(DARK ? 0xFF16324D : BLUE_LIGHT, LINE, 1, 9, c));
+        t.setPadding(dp(c, 9), dp(c, 4), dp(c, 9), dp(c, 4));
+        return t;
+    }
+
+    /** 带左侧色条的分区标题，层级比原来的 section() 更清楚。 */
+    public static TextView sectionBar(Context c, String s) {
+        TextView t = new TextView(c);
+        t.setText("▎ " + s);
+        t.setTextSize(15);
+        t.setTextColor(BLUE);
+        t.setTypeface(null, Typeface.BOLD);
+        t.setLetterSpacing(0.03f);
+        return t;
+    }
+
+    /** 弹窗内容区最大高度：屏高 58%，夹在 180~430dp（对齐统一壳 v4.0.7 的修法）。 */
+    public static int bodyHeight(Context c) {
+        int h = (int) (c.getResources().getDisplayMetrics().heightPixels * 0.58f);
+        int lo = dp(c, 180), hi = dp(c, 430);
+        return h < lo ? lo : (h > hi ? hi : h);
+    }
+
     /** 卡片：玻璃主题用半透明填充 + 高光描边 + 阴影，模拟液态玻璃折射。 */
     public static LinearLayout card(Context c) {
         LinearLayout l = new LinearLayout(c);
