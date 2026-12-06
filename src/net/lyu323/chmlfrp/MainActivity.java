@@ -1498,6 +1498,11 @@ public class MainActivity extends Activity {
                 Ui.button(this, "项目地址", 2, new View.OnClickListener() {
                     @Override public void onClick(View v) { openGithub(UpdateChecker.REPO_URL); }
                 })), Ui.gap(this, 6));
+        // v3.3.1：自动识别版本 / 包型 / ABI / 内核，与统一启动器同步
+        upd.addView(Ui.button(this, "🔍 版本自检（自动识别）", 1,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { appInfoCheck(); }
+                }), Ui.gap(this, 6));
         upd.addView(Ui.row(this,
                 Ui.button(this, "在 GitHub 点个 Star", 2, new View.OnClickListener() {
                     @Override public void onClick(View v) { openGithub(UpdateChecker.STAR_URL); }
@@ -3296,6 +3301,45 @@ public class MainActivity extends Activity {
             i.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
             open(i, "请允许通知，前台服务才能常驻");
         } else open(appDetails(), "请在应用详情里允许通知");
+    }
+
+
+    /**
+     * v3.3.1：版本自检。数值全部由 AppInfo.report() 运行时读取，
+     * 与统一隧道启动器 v4.0.7 的「🔍 引擎 / 版本自检」保持同步。
+     */
+    private void appInfoCheck() {
+        try {
+            final String rep = AppInfo.report(this);
+            android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+            box.setOrientation(android.widget.LinearLayout.VERTICAL);
+            int pad = Ui.dp(this, 8);
+            box.setPadding(pad, pad, pad, pad);
+            android.widget.ScrollView scr = new android.widget.ScrollView(this);
+            android.widget.TextView tv = new android.widget.TextView(this);
+            tv.setText(rep);
+            tv.setTextSize(11);
+            tv.setTextColor(Ui.TEXT);
+            tv.setTypeface(android.graphics.Typeface.MONOSPACE);
+            tv.setLineSpacing(Ui.dp(this, 3), 1f);
+            scr.addView(tv);
+            box.addView(scr, new android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 320)));
+            new GlassDialog.Builder(this)
+                    .setTitle("🔍 版本自检")
+                    .setTip("自动识别版本 · 包型 · ABI · 内核", 2)
+                    .setView(box)
+                    .setPositiveButton("复制报告", new android.content.DialogInterface.OnClickListener() {
+                        @Override public void onClick(android.content.DialogInterface d, int w) {
+                            android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                                    getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                            if (cm != null) cm.setText(rep);
+                            toast("报告已复制");
+                        }
+                    })
+                    .setNegativeButton("关闭", null)
+                    .show();
+        } catch (Throwable t) { toast("读取失败"); }
     }
 
     /** v3.3.0：检查更新缓存 10 分钟；启动自动检查节流 6 小时。 */

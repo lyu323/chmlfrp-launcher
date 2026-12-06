@@ -5,21 +5,21 @@
 
 > 非官方项目，与 ChmlFrp 官方无隶属关系。采用 [MIT](LICENSE) 许可。
 
-**包名 `net.lyu323.chmlfrp` 保持不变**：v3.3.0 可**直接覆盖安装 v3.2.0**，令牌、配置、主题与隧道缓存全部保留。
+**包名 `net.lyu323.chmlfrp` 保持不变**：v3.3.1 可**直接覆盖安装 v3.2.0**，令牌、配置、主题与隧道缓存全部保留。
 
 ## 下载
 
-[Releases](https://github.com/lyu323/chmlfrp-launcher/releases) · 当前版本 **v3.3.0**
+[Releases](https://github.com/lyu323/chmlfrp-launcher/releases) · 当前版本 **v3.3.1**
 
 | 文件 | 适用 |
 | --- | --- |
-| `ChmlFrpLauncher-v3.3.0-arm64.apk` | 推荐，绝大多数现代安卓手机（arm64-v8a） |
-| `ChmlFrpLauncher-v3.3.0-allarch.apk` | arm64 / armeabi-v7a / x86_64 |
-| `ChmlFrpLauncher-v3.3.0-source.zip` | 与本仓库一致的源码快照（MIT，零二进制、零密钥） |
+| `ChmlFrpLauncher-v3.3.1-arm64.apk` | 推荐，绝大多数现代安卓手机（arm64-v8a） |
+| `ChmlFrpLauncher-v3.3.1-allarch.apk` | arm64 / armeabi-v7a / x86_64 |
+| `ChmlFrpLauncher-v3.3.1-source.zip` | 与本仓库一致的源码快照（MIT，零二进制、零密钥） |
 
 两个架构 APK 内置同一套检查更新，都连接本仓库 Releases；同一签名证书，可互相覆盖安装。
 
-## 检查更新 · 本地下载 · 更新日志（v3.3.0）
+## 检查更新 · 本地下载 · 更新日志（v3.3.1）
 
 **启动后自动检查一次**：App 启动几秒后访问本仓库公开接口
 `https://api.github.com/repos/lyu323/chmlfrp-launcher/releases/latest`：
@@ -37,7 +37,7 @@
 
 ## 3D 动态启动特效（可关闭）
 
-v3.3.0 新增纯 Canvas 手写、零第三方依赖的启动界面：透视投影的旋转线框二十面体（三层描边辉光）、外层反向立方体、三条倾斜光环、60 个环绕粒子、中心光晕、扫描光带、应用名与呼吸进度条，约 2.3 秒后淡出。
+v3.3.1 新增纯 Canvas 手写、零第三方依赖的启动界面：透视投影的旋转线框二十面体（三层描边辉光）、外层反向立方体、三条倾斜光环、60 个环绕粒子、中心光晕、扫描光带、应用名与呼吸进度条，约 2.3 秒后淡出。
 
 **设置 → 版本更新 → 「3D 动态启动特效」可关闭**，关闭后启动更快、更省电；特效加载失败也不影响主流程。
 
@@ -103,3 +103,12 @@ bash build.sh
 [Issues](https://github.com/lyu323/chmlfrp-launcher/issues) 或 App 内「✉ 联系作者」。[MIT](LICENSE) · 第三方内核二进制不在本许可范围内。
 
 项目主页、下载与反馈入口统一使用 GitHub 地址：https://github.com/lyu323/chmlfrp-launcher
+
+
+## v3.3.1 · 同步统一启动器 v4.0.7
+
+- 新增 `AppInfo`：版本单一来源 + 能力清单 + 运行时版本自检
+- 设置页新增「🔍 版本自检」，自动识别模块版本、系统已装版本、ABI、内核架构
+- 修版本不一致：`UpdateChecker.APP_VERSION` 改为读 `AppInfo.VERSION`
+- 新增 `package-info.java` / `CODE_GUIDE.md` / 源码「【新手导读】」注释
+- 与统一隧道启动器 v4.0.7 的能力清单、自检逻辑保持同步

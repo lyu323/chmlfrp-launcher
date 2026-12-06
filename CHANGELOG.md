@@ -1,3 +1,10 @@
+## v3.3.1 · 同步统一启动器 v4.0.7
+
+- 版本单一来源 `AppInfo`，修 UpdateChecker 与 Manifest 版本号不一致
+- 新增「🔍 版本自检」：运行时识别版本 / 包型 / ABI / ELF 内核架构
+- 新增 `CODE_GUIDE.md` 新手读码指南、`package-info.java` 包说明与源码注释
+- 两个独立启动器与统一壳内嵌控制台同步更新
+
 # 更新日志
 
 ## v3.3.0

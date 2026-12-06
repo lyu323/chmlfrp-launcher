@@ -44,8 +44,8 @@ public final class UpdateChecker {
     public static final String OTHER_REPO = "lyu323/cpolar-launcher";
     public static final String OTHER_REPO_URL = "https://github.com/" + OTHER_REPO;
 
-    /** 当前版本，必须与 AndroidManifest.xml / build.sh 的 versionName 一致。 */
-    public static final String APP_VERSION = "3.3.0";
+    /** 当前版本：v3.3.1 起统一读 AppInfo，不再在这里写第二份（以前和 Manifest 对不上）。 */
+    public static final String APP_VERSION = AppInfo.VERSION;
 
     public static final class Info {
         public boolean ok = false;          // 请求与解析是否成功

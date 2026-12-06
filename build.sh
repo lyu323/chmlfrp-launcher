@@ -51,7 +51,7 @@ build_variant() {
     $BT/aapt2 link -o "base-$variant.apk" -I "$AJ" \
         --manifest AndroidManifest.xml \
         --min-sdk-version 23 --target-sdk-version 35 \
-        --version-code 17 --version-name 3.3.0 \
+        --version-code 18 --version-name 3.3.1 \
         --java gen res.zip
 
     WORK_ABS="$PWD/work-$variant.apk"
@@ -63,6 +63,13 @@ build_variant() {
 
     $BT/zipalign -f 4 "work-$variant.apk" "aligned-$variant.apk"
 
+    # v4.0.7 同步：签名走 tmpfs，避开虚拟磁盘并发读 EIO（和统一壳同款规避）
+    export JAVA_TOOL_OPTIONS="-Djava.security.egd=file:/dev/urandom -Djava.security.properties=/data/workspace/toolchain/urandom.security"
+    TMP_A="/data/independent-${variant}-aligned.apk"
+    TMP_S="/data/independent-${variant}-signed.apk"
+    cp "aligned-$variant.apk" "$TMP_A"
+    rm -f "$TMP_S"
+
     # 签名密钥绝不随源码分发：自备 .jks 并用环境变量传入
     KS_FILE="${KS_FILE:-$PWD/chmlfrp.jks}"
     if [ -n "${KS_PASS:-}" ] && [ -f "$KS_FILE" ]; then
@@ -70,17 +77,20 @@ build_variant() {
             --ks "$KS_FILE" --ks-pass "pass:$KS_PASS" \
             --key-pass "pass:${KEY_PASS:-$KS_PASS}" \
             --v1-signing-enabled true --v2-signing-enabled true \
-            --out "$OUT_DIR/$outname" "aligned-$variant.apk"
+            --out "$TMP_S" "$TMP_A"
+        cp "$TMP_S" "$OUT_DIR/$outname"
+        rm -f "$TMP_A" "$TMP_S"
         echo "== verify: $outname =="
         $BT/apksigner verify --verbose "$OUT_DIR/$outname"
     else
         echo "== 未配置 KS_PASS / keystore，输出未签名 APK（仅供本地调试）: $outname =="
         cp "aligned-$variant.apk" "$OUT_DIR/$outname"
+        rm -f "$TMP_A"
     fi
     ls -lh "$OUT_DIR/$outname"
 }
 
-build_variant arm64 libstage-arm64 "ChmlFrpLauncher-v3.3.0-arm64.apk"
-build_variant all   libstage-all  "ChmlFrpLauncher-v3.3.0-allarch.apk"
+build_variant arm64 libstage-arm64 "ChmlFrpLauncher-v3.3.1-arm64.apk"
+build_variant all   libstage-all  "ChmlFrpLauncher-v3.3.1-allarch.apk"
 
 echo "== 完成 =="
