@@ -1,6 +1,7 @@
 package net.lyu323.chmlfrp;
 
 import android.animation.ValueAnimator;
+import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.content.Context;
@@ -46,6 +47,12 @@ import android.widget.TextView;
  *
  * 另附参数面板（长按底栏或设置页进入）：5 个模块独立开关 + 透镜大小 /
  * 放大倍数 / 彩边强度 / 弹簧刚度，低端机自动降级。
+ *
+ * v4.3.1 修复：LensView 从 DockFrame 移到 Activity decor 的全屏 overlay。
+ * v4.3.0 把它当 MATCH_PARENT 子 View 放进 WRAP_CONTENT 的 FrameLayout，
+ * 把整个底栏撑成全屏高 —— 内容区被挤空、Tab 看起来跑到顶部、透镜半径
+ * 按 getHeight() 算变成贯穿屏幕的巨型水滴。现在底栏高度只由 tab 条决定，
+ * 透镜用固定 58dp 基准 + decor 坐标换算。
  *
  * ⚠️ 如实边界：Android View 体系拿不到「底层已绘制像素」做实时 backdrop
  * 折射，文档里的 WebGL Shader / SVG 滤镜在这里用 Canvas 的半透明玻璃层、
@@ -310,6 +317,31 @@ public final class GlassDock {
             return items[i].getLeft() + items[i].getWidth() / 2f;
         }
 
+        /**
+         * v4.3.1：LensView 不在 DockFrame 里，而是挂在 Activity decor 的全屏
+         * overlay 上。所有触摸点必须先从「DockFrame 局部坐标」换成
+         * 「decor 坐标」，否则透镜会画到屏幕左上角去。
+         *
+         * 为什么不放在 DockFrame 内：FrameLayout 里一个 MATCH_PARENT 子 View
+         * 在父为 WRAP_CONTENT 时会把父撑满整屏 —— 这正是 v4.3.0 里
+         * 「底栏跑到顶部 / 内容区全空 / 水滴拉到全屏高」的根因。
+         */
+        private float[] origin() {
+            int[] w = new int[2], d = new int[2];
+            try { getLocationInWindow(w); } catch (Throwable ignored) {}
+            try {
+                View dv = ((Activity) getContext()).getWindow().getDecorView();
+                dv.getLocationInWindow(d);
+            } catch (Throwable ignored) {}
+            return new float[]{w[0] - d[0], w[1] - d[1]};
+        }
+        private float[] decorXY(float x, float y) {
+            float[] o = origin(); return new float[]{x + o[0], y + o[1]};
+        }
+        private float decorX(float x) {
+            float[] o = origin(); return x + o[0];
+        }
+
         @Override public boolean onInterceptTouchEvent(MotionEvent ev) {
             int a = ev.getActionMasked();
             if (a == MotionEvent.ACTION_DOWN) {
@@ -318,7 +350,10 @@ public final class GlassDock {
                 dragging = false; settling = false;
                 postDelayed(longPress, 560L);          // 长按胶囊 → 参数面板
                 int idx = nearest(ev.getX());
-                lens.show(ev.getX(), ev.getY(), glyph(idx), (float) getHeight());
+                float[] g = decorXY(ev.getX(), ev.getY());
+                // 固定 58dp：绝不再用 getHeight()，避免任何父容器撑高时
+                // 透镜半径被放大成整屏（v4.3.0 巨型水滴的根因）
+                lens.show(g[0], g[1], glyph(idx), dp(getContext(), 58));
                 return false;                    // 让子 View 正常点击
             }
             if (a == MotionEvent.ACTION_MOVE && !dragging
@@ -336,7 +371,8 @@ public final class GlassDock {
                 long now = System.currentTimeMillis();
                 float dt = Math.max(8f, (float) (now - lastT));
                 float vx = (ev.getX() - lastX) / dt * 1000f;
-                lens.move(ev.getX(), ev.getY(), vx);
+                float[] g = decorXY(ev.getX(), ev.getY());
+                lens.move(g[0], g[1], vx);
                 lastX = ev.getX(); lastT = now;
                 return true;
             }
@@ -374,7 +410,7 @@ public final class GlassDock {
         private void springTo(final int target) {
             cfg = prefs(getContext());
             final float from = lens.centerX();
-            final float to = centerX(target);
+            final float to = decorX(centerX(target));
             if (!cfg.spring) {
                 lens.hide(); settling = false; dragging = false;
                 fire(target); return;
@@ -427,8 +463,10 @@ public final class GlassDock {
         shell.setClipToPadding(false);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        // 悬浮胶囊四周留空：注意这个 margin 必须挂在「外层容器 -> shell」
+        // 这一层。调用处 root.addView(...) 不带 LayoutParams 时会用默认
+        // params 覆盖 shell 自己，所以 shell 直接持有 margin 会失效。
         slp.setMargins(dp(c, 14), dp(c, 6), dp(c, 14), dp(c, 12));
-        shell.setLayoutParams(slp);
         shell.setPadding(dp(c, 7), dp(c, 6), dp(c, 7), dp(c, 6));
 
         final GradientDrawable glass = new GradientDrawable();
@@ -442,8 +480,16 @@ public final class GlassDock {
             if (inner instanceof LinearLayout) ((LinearLayout) inner).setClipChildren(false);
         }
 
-        // 直接构造真正的 DockFrame（LensView 需要在此处创建）
-        return buildReal(c, shell, glass, inner, items, acts, onPlus, onSwitch, cfg);
+        // 直接构造真正的 DockFrame（LensView 挂 decor overlay）
+        LinearLayout built = buildReal(c, shell, glass, inner, items, acts, onPlus, onSwitch, cfg);
+        // v4.3.1：外层透明容器。调用处 addView 覆盖的是 outer 的 params，
+        // shell 的 14dp 留白因此不会被吃掉；clipChildren 一路放开。
+        final LinearLayout outer = new LinearLayout(c);
+        outer.setOrientation(LinearLayout.VERTICAL);
+        outer.setClipChildren(false);
+        outer.setClipToPadding(false);
+        outer.addView(built, slp);
+        return outer;
     }
 
     private static LinearLayout buildReal(final Context c, final LinearLayout shell,
@@ -452,6 +498,17 @@ public final class GlassDock {
             final Runnable onSwitch, final Prefs cfg) {
 
         final LensView lens = new LensView(c);
+        lens.setClickable(false);
+        lens.setFocusable(false);
+        // v4.3.1：挂到 Activity decor 全屏 overlay。这样透镜可以冒出胶囊
+        // 上缘、跟手画到任意位置，却完全不参与底栏的测量。
+        if (c instanceof Activity) {
+            ViewGroup decor = (ViewGroup) ((Activity) c).getWindow().getDecorView();
+            decor.addView(lens, new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+            lens.bringToFront();
+        }
         final String[] glyphs = new String[items == null ? 0 : items.length];
         if (items != null) for (int i = 0; i < items.length; i++) {
             glyphs[i] = glyphOf(items[i]);
@@ -487,11 +544,8 @@ public final class GlassDock {
         hi.setBackground(hg);
         dock.addView(hi, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(c, 14), Gravity.TOP));
-        // ② 透镜放最上层：不绘制时完全透明，不会挡住普通点击
-        dock.addView(lens, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
-        lens.bringToFront();
+        // ② 透镜在 decor overlay（上面已 addView），这里不再放任何
+        //    MATCH_PARENT 子项 —— DockFrame 高度只由 inner tab 条决定。
 
         shell.addView(dock, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
