@@ -1532,7 +1532,7 @@ public class MainActivity extends Activity {
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { showAccessDoctor(); }
                 }), Ui.gap(this, 6));
-        upd.addView(Ui.button(this, "🆕 v4.1.0 同步了什么（UI / 下载 / 状态）", 1,
+        upd.addView(Ui.button(this, "🆕 v4.2.0 同步了什么（导航架构 / 公网地址）", 1,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { showWhatsNew410(); }
                 }), Ui.gap(this, 6));
@@ -3466,8 +3466,8 @@ public class MainActivity extends Activity {
             box2.setPadding(Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8));
             android.widget.TextView tv = new android.widget.TextView(this);
             tv.setText(
-                "本轮同步统一隧道启动器 v4.1.0：\n\n"
-              + "① UI 全部重做（Aurora）\n"
+                "本轮同步统一隧道启动器 v4.2.0：\n\n"
+              + "① 统一壳改 4 Tab 导航架构（Aurora 2）\n"
               + "   统一壳与两个控制台共用墨黑 + 薄荷色板，长按钮列表改行式菜单。\n\n"
               + "② 下载断点续传 + 4 连接并发\n"
               + "   网络断了 / 手动关掉再回来，已下载的 .part 不会丢；\n"
@@ -3489,7 +3489,7 @@ public class MainActivity extends Activity {
             tv.setLineSpacing(Ui.dp(this, 3), 1f);
             box2.addView(tv);
             new GlassDialog.Builder(this)
-                    .setTitle("🆕 v4.1.0 同步了什么")
+                    .setTitle("🆕 v4.2.0 同步了什么")
                     .setTip("断点续传 + 统一壳新功能", 2)
                     .setView(box2)
                     .setNegativeButton("知道了", null)
