@@ -118,14 +118,14 @@ bash build.sh
 
 | 分组 | APK | 大小 | 直链 |
 | --- | --- | --- | --- |
-| 统一 2 版 | `UnifiedLauncher-v4.3.4.apk` 主包 | 12 MB | https://github.com/lyu323/unified-launcher/releases/download/v4.3.4/UnifiedLauncher-v4.3.4.apk |
-| 统一 2 版 | `UnifiedLauncher-v4.3.4-allabi.apk` | 30 MB | https://github.com/lyu323/unified-launcher/releases/download/v4.3.4/UnifiedLauncher-v4.3.4-allabi.apk |
-| chm 2 版 | `ChmlFrpLauncher-v3.6.4-arm64.apk` | 13 MB | https://github.com/lyu323/chmlfrp-launcher/releases/download/v3.6.4/ChmlFrpLauncher-v3.6.4-arm64.apk |
-| chm 2 版 | `ChmlFrpLauncher-v3.6.4-allarch.apk` | 41 MB | https://github.com/lyu323/chmlfrp-launcher/releases/download/v3.6.4/ChmlFrpLauncher-v3.6.4-allarch.apk |
-| cpo 1 版 | `CpolarLauncher-v1.7.4.apk` | 34 MB | https://github.com/lyu323/cpolar-launcher/releases/download/v1.7.0/CpolarLauncher-v1.7.4.apk |
+| 统一 2 版 | `UnifiedLauncher-v4.3.5.apk` 主包 | 12 MB | https://github.com/lyu323/unified-launcher/releases/download/v4.3.5/UnifiedLauncher-v4.3.5.apk |
+| 统一 2 版 | `UnifiedLauncher-v4.3.5-allabi.apk` | 30 MB | https://github.com/lyu323/unified-launcher/releases/download/v4.3.5/UnifiedLauncher-v4.3.5-allabi.apk |
+| chm 2 版 | `ChmlFrpLauncher-v3.6.5-arm64.apk` | 13 MB | https://github.com/lyu323/chmlfrp-launcher/releases/download/v3.6.5/ChmlFrpLauncher-v3.6.5-arm64.apk |
+| chm 2 版 | `ChmlFrpLauncher-v3.6.5-allarch.apk` | 41 MB | https://github.com/lyu323/chmlfrp-launcher/releases/download/v3.6.5/ChmlFrpLauncher-v3.6.5-allarch.apk |
+| cpo 1 版 | `CpolarLauncher-v1.7.5.apk` | 34 MB | https://github.com/lyu323/cpolar-launcher/releases/download/v1.7.0/CpolarLauncher-v1.7.5.apk |
 
-- 🏠 [统一隧道启动器 · v4.3.4（2 个 APK）](https://github.com/lyu323/unified-launcher)
-- 📦 [ChmlFrp 启动器 · v3.6.4（2 个 APK）](https://github.com/lyu323/chmlfrp-launcher)
+- 🏠 [统一隧道启动器 · v4.3.5（2 个 APK）](https://github.com/lyu323/unified-launcher)
+- 📦 [ChmlFrp 启动器 · v3.6.5（2 个 APK）](https://github.com/lyu323/chmlfrp-launcher)
 - 🌐 [Cpolar 启动器 · v1.7.0（1 个仓库）](https://github.com/lyu323/cpolar-launcher)
 - 🗄 [归档 Release（历史 APK + 全部源码）](https://github.com/lyu323/unified-launcher/releases/tag/archive)
 
