@@ -1,3 +1,11 @@
+## v3.6.6 · 同步统一 v4.3.6（UI 架构统一）
+
+- 新增 `ConsoleFrame.java`，与统一 `UiFrame` 同构：AppBar 槽 / 4 页切 visibility 不重建 / 玻璃操作条 / GlassDock 悬浮胶囊
+- Aurora 2 色板、`Ui.section()` 薄荷竖条、`Ui.card()` 深色玻璃与统一一致
+- 去掉 `bottomBar()` 双层背景；业务功能 100% 保留
+- 删冗余更新说明分组、修硬编码版本号
+- 5 个 APK 互链同步
+
 ## v3.6.5 · 同步统一 v4.3.5（做减法）
 
 - 整体删除多语言终端（实现 + 入口 + 文档）

@@ -163,12 +163,14 @@ public final class Ui {
         l.setOrientation(LinearLayout.VERTICAL);
         if (GLASS) {
             // v2.7：对齐 OriginOS 系统玻璃 —— 大圆角、更实的白卡、细高光描边
-            int top = DARK ? tint(GLASS_CARD, 0x0CFFFFFF) : 0xEEFFFFFF;
-            int bottom = DARK ? GLASS_CARD : 0xDDEDF4FA;
+            // v4.3.6：深色玻璃卡改成统一壳 Aurora 色板（0xE62A3C52 →
+            // 0xE6162436 + 薄荷描边）；浅色主题仍保留原来的白玻璃卡。
+            int top = DARK ? 0xE62A3C52 : 0xEEFFFFFF;
+            int bottom = DARK ? 0xE6162436 : 0xDDEDF4FA;
             GradientDrawable g = new GradientDrawable(
                     GradientDrawable.Orientation.TL_BR, new int[]{top, bottom});
-            g.setCornerRadius(dp(c, 24));
-            g.setStroke(dp(c, 1), DARK ? GLASS_STROKE : 0x99FFFFFF);
+            g.setCornerRadius(dp(c, 20));
+            g.setStroke(dp(c, 1), DARK ? 0x66B9E8FF : 0x99FFFFFF);
             l.setBackground(g);
             l.setElevation(dp(c, 6));
         } else {
@@ -200,12 +202,14 @@ public final class Ui {
     }
 
     public static TextView section(Context c, String s) {
+        // v4.3.6：与统一壳 UiFrame.groupTitle 对齐 —— 薄荷竖条 + 白色加粗，
+        // 取代原来灰扑扑的小标题；四个控制台视觉由此与统一一致。
         TextView t = new TextView(c);
-        t.setText(s);
-        t.setTextSize(12);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setTextColor(MUTED);
-        t.setPadding(dp(c, 4), dp(c, 14), 0, dp(c, 7));
+        t.setText("▍ " + s);
+        t.setTextSize(13);
+        t.setTypeface(null, Typeface.BOLD);
+        t.setTextColor(0xFF5EE6C4);   // Aurora 薄荷，与统一壳 groupTitle 一致
+        t.setPadding(dp(c, 2), dp(c, 14), 0, dp(c, 8));
         return t;
     }
 

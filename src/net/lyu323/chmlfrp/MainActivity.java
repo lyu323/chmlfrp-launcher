@@ -77,6 +77,7 @@ public class MainActivity extends Activity {
     Sparkline sparkline;
     LinearLayout editorWrap;
     ScrollView[] pages = new ScrollView[4];
+    ConsoleFrame.Frame consoleFrame;   // v4.3.6 新 UI 架构句柄
     Button[] tabs = new Button[4];
 
     SharedPreferences sp;
@@ -215,7 +216,7 @@ public class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         int pad = Ui.dp(this, 4);
         box.setPadding(pad, pad, pad, pad);
-        box.addView(Ui.osTitle(this, "联系作者", "v3.3.0"), Ui.gap(this, 8));
+        box.addView(Ui.osTitle(this, "联系作者", "v" + AppInfo.VERSION), Ui.gap(this, 8));
         box.addView(Ui.osTip(this,
                 "已修复「只跳到 QQ 主界面」：现在走 QQ 官方落地页的 Android 通道"
                 + "（mqqopensdkapi://bizAgent/qm/qr）直达加好友页，短链解析一次就本机缓存。"
@@ -409,46 +410,20 @@ public class MainActivity extends Activity {
             getWindow().getDecorView().setSystemUiVisibility(0);
         }
 
-        // 玻璃主题：光斑铺在最底层，半透明卡片叠在上面
-        FrameLayout outer = new FrameLayout(this);
+        // v4.3.6：新 UI 架构 —— ConsoleFrame 与统一壳 UiFrame 同构：
+        // AppBar 槽 + 4 个 ScrollView（切页只切 visibility，不重建 View）
+        // + 操作条槽 + 悬浮玻璃 Dock 槽。Aurora 2 色板与统一壳完全一致。
+        final ConsoleFrame.Frame cf = ConsoleFrame.build(this);
+        consoleFrame = cf;
+        pages = cf.scrolls;              // switchPage 沿用原逻辑，内容不重建
         if (Ui.GLASS) {
-            outer.addView(new GlassBackground(this), new FrameLayout.LayoutParams(
+            cf.backdrop.addView(new GlassBackground(this), new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT,
                     FrameLayout.LayoutParams.MATCH_PARENT));
-        } else {
-            outer.setBackgroundColor(Ui.BG);
         }
+        cf.appBarSlot.addView(header());
 
-        final LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Ui.BG);   // 玻璃主题下 BG 为透明
-        root.setFitsSystemWindows(true);
-        if (Build.VERSION.SDK_INT >= 35) {
-            root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
-                @Override public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
-                    v.setPadding(0, insets.getSystemWindowInsetTop(),
-                            0, insets.getSystemWindowInsetBottom());
-                    return insets;
-                }
-            });
-        }
-
-        root.addView(header());
-
-        for (int i = 0; i < 4; i++) {
-            ScrollView sv = new ScrollView(this);
-            sv.setFillViewport(true);
-            LinearLayout content = new LinearLayout(this);
-            content.setOrientation(LinearLayout.VERTICAL);
-            int p = Ui.dp(this, 12);
-            content.setPadding(p, p, p, p);
-            sv.addView(content);
-            pages[i] = sv;
-            root.addView(sv, new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-        }
-
-        LinearLayout c0 = (LinearLayout) pages[0].getChildAt(0);
+        LinearLayout c0 = cf.pages[0];
         c0.addView(statusCard(), Ui.gap(this, 10));
         c0.addView(Ui.section(this, "隧道与流量"));
         c0.addView(tunnelCard(), Ui.gap(this, 10));
@@ -459,22 +434,26 @@ public class MainActivity extends Activity {
         c0.addView(Ui.section(this, "快捷操作"));
         c0.addView(quickCard(), Ui.gap(this, 8));
 
-        LinearLayout c1 = (LinearLayout) pages[1].getChildAt(0);
+        LinearLayout c1 = cf.pages[1];
         c1.addView(Ui.section(this, "配置管理"));
         c1.addView(configCard(), Ui.gap(this, 8));
 
-        LinearLayout c2 = (LinearLayout) pages[2].getChildAt(0);
+        LinearLayout c2 = cf.pages[2];
         c2.addView(Ui.section(this, "运行日志"));
         c2.addView(logCard(), Ui.gap(this, 8));
 
-        LinearLayout c3 = (LinearLayout) pages[3].getChildAt(0);
+        LinearLayout c3 = cf.pages[3];
         c3.addView(Ui.section(this, "设备与适配"));
         c3.addView(deviceCard(), Ui.gap(this, 10));
         c3.addView(Ui.section(this, "运行与系统"));
         c3.addView(systemCard(), Ui.gap(this, 8));
 
-        root.setClipChildren(false);       // v4.3.0：允许透镜冒出胶囊上缘
-        root.addView(GlassDock.wrap(this, tabBar(), tabs,
+        // 启动/停止放进玻璃操作条（不再贴底硬条）
+        cf.actionSlot.addView(bottomBar(), new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        // 底栏：与统一壳同一份 GlassDock 悬浮胶囊
+        cf.navSlot.addView(GlassDock.wrap(this, tabBar(), tabs,
                 new View.OnClickListener[]{
                     new View.OnClickListener() { @Override public void onClick(View v) { switchPage(0); } },
                     new View.OnClickListener() { @Override public void onClick(View v) { switchPage(1); } },
@@ -490,11 +469,7 @@ public class MainActivity extends Activity {
                             new Runnable() { @Override public void run() { switchPage(3); } }
                         }),
                 null));
-        root.addView(bottomBar());
-        outer.addView(root, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT));
-        setContentView(outer);
+        setContentView(cf.root);
     }
 
     private View header() {
@@ -597,9 +572,8 @@ public class MainActivity extends Activity {
     private View tabBar() {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
-        GradientDrawable line = Ui.round(Ui.BAR_BG, 0, this);
-        line.setStroke(1, Ui.LINE);
-        bar.setBackground(line);
+        // v4.3.6：操作条背景由 ConsoleFrame 的玻璃卡提供，这里不再叠一层
+        bar.setBackground(null);
         int p = Ui.dp(this, 6);
         bar.setPadding(p, p, p, p);
 
@@ -631,6 +605,7 @@ public class MainActivity extends Activity {
 
     private void switchPage(int i) {
         page = i < 0 || i > 3 ? 0 : i;
+        if (consoleFrame != null) consoleFrame.select(page);
         for (int k = 0; k < 4; k++) {
             pages[k].setVisibility(k == page ? View.VISIBLE : View.GONE);
             tabs[k].setBackground(k == page ? GlassDock.selectedPill(this) : null);
@@ -1680,9 +1655,8 @@ public class MainActivity extends Activity {
         bar.setOrientation(LinearLayout.HORIZONTAL);
         int p = Ui.dp(this, 10);
         bar.setPadding(p, p, p, p);
-        GradientDrawable line = Ui.round(Ui.BAR_BG, 0, this);
-        line.setStroke(1, Ui.LINE);
-        bar.setBackground(line);
+        // v4.3.6：操作条背景由 ConsoleFrame 的玻璃卡提供，这里不再叠一层
+        bar.setBackground(null);
 
         btnStart = Ui.button(this, "▶  启动隧道", 0, startClick);
         btnStop = Ui.button(this, "■  停止", 3, stopClick);
