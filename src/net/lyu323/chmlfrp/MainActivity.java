@@ -473,7 +473,26 @@ public class MainActivity extends Activity {
         c3.addView(Ui.section(this, "运行与系统"));
         c3.addView(systemCard(), Ui.gap(this, 8));
 
-        root.addView(tabBar());
+        root.setClipChildren(false);       // v4.3.0：允许透镜冒出胶囊上缘
+        root.addView(GlassDock.wrap(this, tabBar(), tabs,
+                new View.OnClickListener[]{
+                    new View.OnClickListener() { @Override public void onClick(View v) { switchPage(0); } },
+                    new View.OnClickListener() { @Override public void onClick(View v) { switchPage(1); } },
+                    new View.OnClickListener() { @Override public void onClick(View v) { switchPage(2); } },
+                    new View.OnClickListener() { @Override public void onClick(View v) { switchPage(3); } }
+                },
+                GlassDock.quickPlus(this,
+                        new String[]{"控制台", "配置", "日志", "设置",
+                                     "🫧  液态玻璃底栏参数"},
+                        new Runnable[]{
+                            new Runnable() { @Override public void run() { switchPage(0); } },
+                            new Runnable() { @Override public void run() { switchPage(1); } },
+                            new Runnable() { @Override public void run() { switchPage(2); } },
+                            new Runnable() { @Override public void run() { switchPage(3); } },
+                            new Runnable() { @Override public void run() {
+                                GlassDock.showSettings(MainActivity.this, null); } }
+                        }),
+                null));
         root.addView(bottomBar());
         outer.addView(root, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -617,7 +636,7 @@ public class MainActivity extends Activity {
         page = i < 0 || i > 3 ? 0 : i;
         for (int k = 0; k < 4; k++) {
             pages[k].setVisibility(k == page ? View.VISIBLE : View.GONE);
-            tabs[k].setBackground(Ui.round(k == page ? Ui.BLUE_LIGHT : 0x00000000, 10, this));
+            tabs[k].setBackground(k == page ? GlassDock.selectedPill(this) : null);
             tabs[k].setTextColor(k == page ? Ui.BLUE : Ui.MUTED);
             if (tabInd[k] != null) tabInd[k].setBackground(
                     Ui.round(k == page ? Ui.BLUE : 0x00000000, 2, this));

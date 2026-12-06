@@ -1,0 +1,677 @@
+package net.lyu323.chmlfrp;
+
+import android.animation.ValueAnimator;
+import android.app.ActivityManager;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.DialogInterface;
+import android.content.SharedPreferences;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RadialGradient;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.animation.OvershootInterpolator;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.TextView;
+
+/**
+ * 【v4.3.0 · 液态玻璃底栏】把酷安新版 Dock 的「五件事」用 Android Canvas 等价实现。
+ *
+ * 参考的是用户提供的视频拆解文档（抖音短链本身只返回页面壳，取不到正文）：
+ *  ① 悬浮胶囊：底栏不贴底，四周留空，半透明玻璃，下面滚动内容能透出；
+ *     选中项是薄荷图标 + 浅灰小胶囊高亮。
+ *  ② 按压透镜：按住从选中项冒出一颗**超出胶囊上缘的水滴玻璃透镜**，松手缩回。
+ *  ③ 光学特效：透镜内放大图标；边缘红/绿/蓝三通道错位描边模拟彩边；
+ *     左上高光弧 + 底部柔和阴影模拟真实玻璃。
+ *  ④ 跟手吸附：完全跟随手指；快速滑动时按速度把透镜**横向拉长**；松手用
+ *     带过冲的弹簧动画吸附到最近图标，同时完成页面切换。
+ *  ⑤ 中间「＋」：悬浮在胶囊上缘正中，**只支持点击**（一键部署 / 启动隧道），
+ *     拖拽吸附时不在候选里，会被直接跳过、吸附到两侧最近图标。
+ *
+ * 另附参数面板（长按底栏或设置页进入）：5 个模块独立开关 + 透镜大小 /
+ * 放大倍数 / 彩边强度 / 弹簧刚度，低端机自动降级。
+ *
+ * ⚠️ 如实边界：Android View 体系拿不到「底层已绘制像素」做实时 backdrop
+ * 折射，文档里的 WebGL Shader / SVG 滤镜在这里用 Canvas 的半透明玻璃层、
+ * RGB 错位描边与放大重绘**近似**；不是系统级光学折射，也不需要 LSPosed /
+ * 系统 API、不引任何第三方依赖。纯 Java + Android SDK，minSdk 23 可用。
+ */
+public final class GlassDock {
+    private GlassDock() {}
+
+    // ---- Aurora 色板（与统一壳 Design / 各控制台 Ui 一致）----
+    private static final int GLASS_BG   = 0xCC101827;   // 半透明：内容可透出
+    private static final int GLASS_LINE = 0x33FFFFFF;
+    private static final int MINT       = 0xFF5EE6C4;
+    private static final int GREY_PILL = 0xFF223047;   // 选中项浅灰小胶囊
+    private static final int TEXT       = 0xFFEAF2FF;
+    private static final int FAINT      = 0xFF627A96;
+
+    private static int dp(Context c, float v) {
+        return (int) (v * c.getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    // ================================================================ 参数
+    /** 5 个模块开关 + 4 个可调参数；每个 App 各存自己的私有 sp。 */
+    public static final class Prefs {
+        private final SharedPreferences sp;
+        public boolean capsule, lens, optics, spring, plus;
+        public int lensScale, zoom, rainbow, stiffness;
+        public final boolean lowEnd;
+
+        public static boolean isLowEnd(Context c) {
+            try {
+                ActivityManager am = (ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
+                if (Build.VERSION.SDK_INT >= 19 && am != null && am.isLowRamDevice()) return true;
+            } catch (Throwable ignored) {}
+            return Runtime.getRuntime().maxMemory() < 128L * 1048576L;
+        }
+
+        public Prefs(Context c) {
+            sp = c.getSharedPreferences("glass_dock", Context.MODE_PRIVATE);
+            lowEnd = isLowEnd(c);
+            capsule = sp.getBoolean("capsule", true);
+            lens    = sp.getBoolean("lens", true);
+            // 低端机默认关光学，用户仍可在参数面板手动开
+            optics  = sp.getBoolean("optics", !lowEnd);
+            spring  = sp.getBoolean("spring", true);
+            plus    = sp.getBoolean("plus", true);
+            lensScale = sp.getInt("lensScale", 118);   // 100~170，透镜大小 %
+            zoom      = sp.getInt("zoom", 145);        // 110~200，放大 %
+            rainbow   = sp.getInt("rainbow", 62);      // 0~100，彩边强度
+            stiffness = sp.getInt("stiffness", 220);   // 120~400，过冲刚度
+        }
+
+        public void save() {
+            sp.edit()
+              .putBoolean("capsule", capsule).putBoolean("lens", lens)
+              .putBoolean("optics", optics).putBoolean("spring", spring)
+              .putBoolean("plus", plus)
+              .putInt("lensScale", lensScale).putInt("zoom", zoom)
+              .putInt("rainbow", rainbow).putInt("stiffness", stiffness)
+              .apply();
+        }
+        public void reset() {
+            sp.edit().clear().apply();
+            capsule = true; lens = true; optics = !lowEnd; spring = true; plus = true;
+            lensScale = 118; zoom = 145; rainbow = 62; stiffness = 220;
+        }
+        public String summary() {
+            return "悬浮胶囊 " + on(capsule) + " · 按压透镜 " + on(lens)
+                 + " · 光学彩边 " + on(optics) + " · 过冲吸附 " + on(spring)
+                 + " · 中间＋ " + on(plus)
+                 + "\n透镜 " + lensScale + "% · 放大 " + zoom + "% · 彩边 " + rainbow
+                 + " · 刚度 " + stiffness
+                 + (lowEnd ? "\n（检测到低内存设备，已默认关闭光学特效）" : "");
+        }
+        private static String on(boolean b) { return b ? "开" : "关"; }
+    }
+
+    public static Prefs prefs(Context c) { return new Prefs(c); }
+
+    // ================================================================ ② ③ 透镜
+    /**
+     * 水滴玻璃透镜：铺在 Dock 上（父容器需 {@code clipChildren=false} 才能
+     * 冒出胶囊上缘），自己不消费触摸，由 DockFrame 驱动。
+     */
+    public static final class LensView extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint txt = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private Prefs cfg;
+        private boolean visible = false;
+        private float cx = 0, cy = 0, baseRx = 0, baseRy = 0;
+        private float stretch = 0f;      // 快速滑动的横向拉长 0~0.55
+        private float alpha = 1f;        // 收尾渐隐
+        private float scale = 1f;        // 收尾缩小
+        private String icon = "";
+
+        public LensView(Context c) {
+            super(c);
+            cfg = prefs(c);
+            txt.setTextAlign(Paint.Align.CENTER);
+            txt.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+            setWillNotDraw(false);
+        }
+        public void reload(Context c) { cfg = prefs(c); }
+
+        /** 冒出一颗透镜。x/y 是 DockFrame 局部坐标。 */
+        public void show(float x, float y, String glyph, float itemH) {
+            cfg = prefs(getContext());
+            if (!cfg.lens) { hide(); return; }
+            visible = true;
+            cx = x; cy = y - dp(getContext(), 7);   // 中心略高于手指，像冒出来
+            baseRx = dp(getContext(), 25) * cfg.lensScale / 100f;
+            baseRy = Math.max(dp(getContext(), 30), itemH * 0.62f)
+                    * cfg.lensScale / 100f;
+            stretch = 0f; alpha = 1f; scale = 1f;
+            icon = glyph == null ? "" : glyph;
+            invalidate();
+        }
+        public void move(float x, float y, float vx) {
+            if (!visible) return;
+            cx = x; cy = Math.min(y - dp(getContext(), 7), cy + dp(getContext(), 14));
+            // 速度越大拉得越长；同时纵向略压扁，像被拽住的一滴水
+            stretch = Math.min(0.55f, Math.abs(vx) * 0.00020f);
+            invalidate();
+        }
+        public void setAnim(float a, float s) { alpha = a; scale = s; invalidate(); }
+        public void setCenterX(float x) { cx = x; invalidate(); }
+        public void hide() { visible = false; alpha = 1f; scale = 1f; stretch = 0f; invalidate(); }
+        public boolean isShowing() { return visible; }
+        public float centerX() { return cx; }
+
+        @Override protected void onDraw(Canvas cv) {
+            super.onDraw(cv);
+            if (!visible || alpha <= 0f) return;
+            float rx = baseRx * scale * (1f + stretch);
+            float ry = baseRy * scale * (1f - stretch * 0.28f);
+            if (rx < 2 || ry < 2) return;
+            int a = (int) (255 * Math.max(0f, Math.min(1f, alpha)));
+            float top = cy - ry;
+            float bot = cy + ry;
+
+            // 水滴 Path：顶部收成尖，底部圆润（贝塞尔近似）
+            Path drop = new Path();
+            float tipY = top - dp(getContext(), 9) * scale;
+            drop.moveTo(cx, tipY);
+            drop.cubicTo(cx - rx * 0.34f, top + ry * 0.14f,
+                         cx - rx, top + ry * 0.34f,
+                         cx - rx, cy);
+            drop.cubicTo(cx - rx, bot - ry * 0.18f,
+                         cx - rx * 0.52f, bot, cx, bot);
+            drop.cubicTo(cx + rx * 0.52f, bot,
+                         cx + rx, bot - ry * 0.18f,
+                         cx + rx, cy);
+            drop.cubicTo(cx + rx, top + ry * 0.34f,
+                         cx + rx * 0.34f, top + ry * 0.14f,
+                         cx, tipY);
+            drop.close();
+
+            // ③ 柔和阴影（玻璃浮起来的重量感）
+            p.setStyle(Paint.Style.FILL);
+            p.setShader(new RadialGradient(cx, cy, Math.max(rx, ry) * 1.25f,
+                    0x00000000, 0x66000000, Shader.TileMode.CLAMP));
+            p.setAlpha((int) (a * 0.42f));
+            cv.drawPath(drop, p);
+            p.setShader(null); p.setAlpha(a);
+
+            // ③ 玻璃主体：中心近乎透明、边缘微白
+            p.setShader(new RadialGradient(cx - rx * 0.2f, cy - ry * 0.25f,
+                    Math.max(rx, ry) * 1.1f,
+                    Color.argb(28, 255, 255, 255), Color.argb(92, 190, 225, 255),
+                    Shader.TileMode.CLAMP));
+            cv.drawPath(drop, p);
+            p.setShader(null);
+
+            // ③ 彩边：红/绿/蓝三通道错位描边模拟色散
+            if (cfg.optics && cfg.rainbow > 0) {
+                int rb = (int) (a * cfg.rainbow / 100f * 0.55f);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(dp(getContext(), 2.2f));
+                Path r = new Path(drop);
+                android.graphics.Matrix mR = new android.graphics.Matrix();
+                mR.setTranslate(-dp(getContext(), 1.8f), 0); r.transform(mR);
+                p.setColor(Color.argb(rb, 255, 96, 96)); cv.drawPath(r, p);
+                p.setColor(Color.argb(rb, 96, 255, 150)); cv.drawPath(drop, p);
+                Path b = new Path(drop);
+                android.graphics.Matrix mB = new android.graphics.Matrix();
+                mB.setTranslate(dp(getContext(), 1.8f), 0); b.transform(mB);
+                p.setColor(Color.argb(rb, 110, 150, 255)); cv.drawPath(b, p);
+            } else {
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(dp(getContext(), 1.2f));
+                p.setColor(Color.argb((int) (a * 0.45f), 255, 255, 255));
+                cv.drawPath(drop, p);
+            }
+
+            // ③ 左上高光弧
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(dp(getContext(), 2.4f));
+            p.setColor(Color.argb((int) (a * 0.72f), 255, 255, 255));
+            Path hl = new Path();
+            hl.moveTo(cx - rx * 0.72f, cy - ry * 0.12f);
+            hl.cubicTo(cx - rx * 0.62f, cy - ry * 0.66f,
+                       cx - rx * 0.12f, cy - ry * 0.82f,
+                       cx + rx * 0.18f, cy - ry * 0.76f);
+            cv.drawPath(hl, p);
+
+            // ③ 放大近似：把图标以更大字号重绘在透镜内（Canvas 近似，非像素折射）
+            if (icon.length() > 0) {
+                float sz = dp(getContext(), 18) * cfg.zoom / 100f * scale;
+                txt.setTextSize(sz);
+                txt.setColor(Color.argb((int) (a * 0.35f), 255, 120, 120));
+                cv.drawText(icon, cx - dp(getContext(), 1.2f), cy + sz * 0.34f, txt);
+                txt.setColor(Color.argb((int) (a * 0.35f), 120, 150, 255));
+                cv.drawText(icon, cx + dp(getContext(), 1.2f), cy + sz * 0.34f, txt);
+                txt.setColor(Color.argb(a, 255, 255, 255));
+                cv.drawText(icon, cx, cy + sz * 0.34f, txt);
+            }
+            p.setStyle(Paint.Style.FILL); p.setAlpha(255);
+        }
+    }
+
+    // ================================================================ ④ 跟手 + 过冲吸附
+    /** 触摸调度：DOWN 不拦截（保住普通点击），MOVE 超阈值才接管拖拽。 */
+    public static final class DockFrame extends FrameLayout {
+        private final LensView lens;
+        private final View[] items;
+        private final View.OnClickListener[] acts;
+        private final Runnable onSwitch;
+        private Prefs cfg;
+        private float downX = 0, downY = 0, lastX = 0;
+        private long lastT = 0;
+        private boolean dragging = false, settling = false;
+        private int activeIdx = 0;
+        private String[] glyphs;
+        /** 参数面板保存后由外层刷新胶囊颜色。 */
+        public Runnable onPrefsChanged;
+        private final Runnable longPress = new Runnable() {
+            @Override public void run() {
+                lens.hide(); dragging = false;
+                showSettings(getContext(), new Runnable() {
+                    @Override public void run() {
+                        reload(getContext());
+                        if (onPrefsChanged != null) onPrefsChanged.run();
+                    }
+                });
+            }
+        };
+
+        public DockFrame(Context c, LensView lv, View[] it,
+                         View.OnClickListener[] ac, Runnable sw, String[] gl) {
+            super(c);
+            lens = lv; items = it; acts = ac; onSwitch = sw; glyphs = gl;
+            cfg = prefs(c);
+            setClipChildren(false);
+            setClickable(true);   // 否则 onTouchEvent 收不到 MOVE/UP
+        }
+        public void setActive(int i) { activeIdx = i; }
+        public void reload(Context c) { cfg = prefs(c); lens.reload(c); }
+
+        /** items[i] 是 inner tab 条的直接子项，left 即相对本 DockFrame 的 x。 */
+        private float centerX(int i) {
+            if (items == null || i < 0 || i >= items.length || items[i] == null) return getWidth() / 2f;
+            return items[i].getLeft() + items[i].getWidth() / 2f;
+        }
+
+        @Override public boolean onInterceptTouchEvent(MotionEvent ev) {
+            int a = ev.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN) {
+                downX = lastX = ev.getX(); downY = ev.getY();
+                lastT = System.currentTimeMillis();
+                dragging = false; settling = false;
+                postDelayed(longPress, 560L);          // 长按胶囊 → 参数面板
+                int idx = nearest(ev.getX());
+                lens.show(ev.getX(), ev.getY(), glyph(idx), (float) getHeight());
+                return false;                    // 让子 View 正常点击
+            }
+            if (a == MotionEvent.ACTION_MOVE && !dragging
+                    && Math.abs(ev.getX() - downX) > dp(getContext(), 12)) {
+                dragging = true;
+                removeCallbacks(longPress);
+                return true;                     // 接管：跟手 + 吸附
+            }
+            return false;
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent ev) {
+            int a = ev.getActionMasked();
+            if (a == MotionEvent.ACTION_MOVE) {
+                long now = System.currentTimeMillis();
+                float dt = Math.max(8f, (float) (now - lastT));
+                float vx = (ev.getX() - lastX) / dt * 1000f;
+                lens.move(ev.getX(), ev.getY(), vx);
+                lastX = ev.getX(); lastT = now;
+                return true;
+            }
+            if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                removeCallbacks(longPress);
+                if (dragging && !settling) {
+                    settling = true;
+                    // ⑤ 候选只有 tab 项，中间「＋」不在 items 里，天然跳过
+                    int to = nearest(ev.getX());
+                    springTo(to);
+                    return true;
+                }
+                lens.hide();
+                dragging = false;
+                return false;
+            }
+            return true;
+        }
+
+        private int nearest(float x) {
+            int best = 0; float bd = Float.MAX_VALUE;
+            for (int i = 0; i < items.length; i++) {
+                if (items[i] == null) continue;
+                float d = Math.abs(x - centerX(i));
+                if (d < bd) { bd = d; best = i; }
+            }
+            return best;
+        }
+        private String glyph(int i) {
+            if (glyphs != null && i >= 0 && i < glyphs.length) return glyphs[i];
+            return "◆";
+        }
+
+        /** 过冲弹簧：ValueAnimator + OvershootInterpolator 近似 SpringAnimation。 */
+        private void springTo(final int target) {
+            cfg = prefs(getContext());
+            final float from = lens.centerX();
+            final float to = centerX(target);
+            if (!cfg.spring) {
+                lens.hide(); settling = false; dragging = false;
+                fire(target); return;
+            }
+            ValueAnimator va = ValueAnimator.ofFloat(0f, 1f);
+            va.setInterpolator(new OvershootInterpolator(1.55f));
+            va.setDuration(Math.max(220, 520 - cfg.stiffness / 2));
+            va.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override public void onAnimationUpdate(ValueAnimator an) {
+                    float v = (Float) an.getAnimatedValue();
+                    float x = from + (to - from) * v;
+                    lens.setCenterX(x);
+                    lens.setAnim(1f - Math.min(1f, Math.max(0f, v)), 1f - 0.22f * v);
+                }
+            });
+            va.addListener(new android.animation.AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(android.animation.Animator an) {
+                    lens.hide(); settling = false; dragging = false;
+                    fire(target);
+                }
+            });
+            va.start();
+        }
+        private void fire(int idx) {
+            if (acts != null && idx >= 0 && idx < acts.length && acts[idx] != null)
+                try { acts[idx].onClick(items[idx]); } catch (Throwable ignored) {}
+            if (onSwitch != null) try { onSwitch.run(); } catch (Throwable ignored) {}
+        }
+    }
+
+    // ================================================================ ① 悬浮胶囊 + ⑤ ＋
+    /**
+     * 把任意「横向 tab 条」包成液态玻璃 Dock。
+     *
+     * @param inner  原 tabBar（背景会被清成透明，由玻璃胶囊接管）
+     * @param items  每个 tab 的根 View（用于算吸附中心）
+     * @param acts   每个 tab 的点击回调（拖拽吸附后也会触发）
+     * @param onPlus 中间「＋」点击；传 null 则不显示
+     */
+    public static LinearLayout wrap(final Context c, View inner, final View[] items,
+                                    final View.OnClickListener[] acts,
+                                    final View.OnClickListener onPlus,
+                                    final Runnable onSwitch) {
+        final Prefs cfg = prefs(c);
+
+        // ① 悬浮胶囊：四周留空 + 半透明玻璃（下面滚动内容能透出）
+        final LinearLayout shell = new LinearLayout(c);
+        shell.setOrientation(LinearLayout.VERTICAL);
+        shell.setClipChildren(false);
+        shell.setClipToPadding(false);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.setMargins(dp(c, 14), dp(c, 6), dp(c, 14), dp(c, 12));
+        shell.setLayoutParams(slp);
+        shell.setPadding(dp(c, 7), dp(c, 6), dp(c, 7), dp(c, 6));
+
+        final GradientDrawable glass = new GradientDrawable();
+        glass.setColor(cfg.capsule ? GLASS_BG : 0xFF101827);
+        glass.setCornerRadius(dp(c, 26));
+        glass.setStroke(dp(c, 1), GLASS_LINE);
+        shell.setBackground(glass);
+
+        if (inner != null) {
+            inner.setBackground(null);           // 原顶部分隔线/实底去掉
+            if (inner instanceof LinearLayout) ((LinearLayout) inner).setClipChildren(false);
+        }
+
+        // 直接构造真正的 DockFrame（LensView 需要在此处创建）
+        return buildReal(c, shell, glass, inner, items, acts, onPlus, onSwitch, cfg);
+    }
+
+    private static LinearLayout buildReal(final Context c, final LinearLayout shell,
+            final GradientDrawable glass, View inner, final View[] items,
+            final View.OnClickListener[] acts, final View.OnClickListener onPlus,
+            final Runnable onSwitch, final Prefs cfg) {
+
+        final LensView lens = new LensView(c);
+        final String[] glyphs = new String[items == null ? 0 : items.length];
+        if (items != null) for (int i = 0; i < items.length; i++) {
+            glyphs[i] = glyphOf(items[i]);
+        }
+
+        final DockFrame dock = new DockFrame(c, lens, items, acts, onSwitch, glyphs);
+        dock.onPrefsChanged = new Runnable() {
+            @Override public void run() {
+                Prefs n = prefs(c);
+                glass.setColor(n.capsule ? GLASS_BG : 0xFF101827);
+                glass.invalidateSelf();
+                shell.invalidate();
+            }
+        };
+        dock.setClipChildren(false);
+        dock.setClipToPadding(false);
+
+        if (inner != null) {
+            // 从原父容器摘下再塞进 DockFrame
+            if (inner.getParent() instanceof ViewGroup)
+                ((ViewGroup) inner.getParent()).removeView(inner);
+            dock.addView(inner, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        dock.addView(lens, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        // ① 选中项浅灰小胶囊高亮（由各 App 的 switchPage 负责；这里补一层顶部高光）
+        final View hi = new View(c);
+        final GradientDrawable hg = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x22FFFFFF, 0x00000000});
+        hi.setBackground(hg);
+        dock.addView(hi, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(c, 14), Gravity.TOP));
+        hi.bringToFront();
+
+        shell.addView(dock, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // ⑤ 中间「＋」：只点击，不参与拖拽吸附（不在 items 里）
+        if (cfg.plus && onPlus != null) {
+            final Button plus = new Button(c);
+            plus.setText("＋");
+            plus.setTextSize(17);
+            plus.setTextColor(0xFF08131C);
+            plus.setAllCaps(false);
+            GradientDrawable pg = new GradientDrawable();
+            pg.setColor(MINT); pg.setCornerRadius(dp(c, 22));
+            pg.setStroke(dp(c, 2), 0x66FFFFFF);
+            plus.setBackground(pg);
+            plus.setPadding(0, 0, 0, dp(c, 2));
+            FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(
+                    dp(c, 40), dp(c, 40), Gravity.CENTER_HORIZONTAL | Gravity.TOP);
+            plp.topMargin = -dp(c, 20);       // 冒出胶囊上缘
+            // shell 是 LinearLayout，用外层 FrameLayout 才能负 margin；改为叠加在 dock 上
+            dock.addView(plus, new FrameLayout.LayoutParams(
+                    dp(c, 40), dp(c, 40), Gravity.CENTER_HORIZONTAL | Gravity.TOP));
+            FrameLayout.LayoutParams fix = (FrameLayout.LayoutParams) plus.getLayoutParams();
+            fix.topMargin = -dp(c, 20);
+            plus.setLayoutParams(fix);
+            plus.setOnClickListener(onPlus);
+            lens.bringToFront();       // 透镜在最上，＋ 按钮由外层父不裁剪自然冒出
+            plus.bringToFront();
+        }
+
+        // 长按由 DockFrame 内部计时器处理（DOWN 会派给子 View，父 View 的
+        // onLongClick 不可靠），这里只保留一个状态标记。
+        // 顶部 1dp 分隔线去掉：悬浮胶囊不需要贴底硬线
+        shell.setTag("glass_dock");
+        return shell;
+    }
+
+    private static String glyphOf(View v) {
+        if (v instanceof TextView) {
+            String s = ((TextView) v).getText().toString().trim();
+            if (s.length() > 0) return s.substring(0, 1);
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                String s = glyphOf(g.getChildAt(i));
+                if (!s.equals("◆")) return s;
+            }
+        }
+        return "◆";
+    }
+
+    // ================================================================ 参数面板
+    /** 5 个模块独立开关 + 4 个参数；原生 AlertDialog，零依赖，5 个 APK 通用。 */
+    public static void showSettings(final Context c, final Runnable onChanged) {
+        final Prefs p = prefs(c);
+        LinearLayout box = new LinearLayout(c);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(c, 18), dp(c, 14), dp(c, 18), dp(c, 8));
+
+        TextView title = new TextView(c);
+        title.setText("🫧  液态玻璃底栏 · 参数面板");
+        title.setTextSize(16); title.setTextColor(TEXT);
+        title.setTypeface(null, Typeface.BOLD);
+        box.addView(title);
+
+        TextView tip = new TextView(c);
+        tip.setText("拆解自酷安新版 Dock：悬浮胶囊 / 按压透镜 / 光学彩边 / "
+                + "跟手过冲吸附 / 中间＋仅点击。长按底栏也能打开本面板。\n"
+                + "⚠️ 放大与彩边是 Canvas 近似，不是系统级 backdrop 折射。");
+        tip.setTextSize(11); tip.setTextColor(FAINT);
+        tip.setPadding(0, dp(c, 6), 0, dp(c, 10));
+        box.addView(tip);
+
+        final CheckBox[] cbs = new CheckBox[5];
+        final boolean[] vals = {p.capsule, p.lens, p.optics, p.spring, p.plus};
+        String[] names = {"① 悬浮胶囊（四周留空 / 半透明透出）",
+                          "② 按压水滴透镜（冒出胶囊上缘）",
+                          "③ 光学特效（放大 + RGB 彩边 + 高光）",
+                          "④ 跟手拉长 + 过冲弹簧吸附",
+                          "⑤ 中间＋（仅点击，拖拽跳过）"};
+        for (int i = 0; i < 5; i++) {
+            final int k = i;
+            cbs[i] = new CheckBox(c);
+            cbs[i].setText(names[i]);
+            cbs[i].setChecked(vals[i]);
+            cbs[i].setTextColor(TEXT);
+            cbs[i].setTextSize(12);
+            cbs[i].setPadding(0, dp(c, 5), 0, dp(c, 5));
+            box.addView(cbs[i]);
+        }
+
+        final SeekBar[] sbs = new SeekBar[4];
+        final TextView[] labs = new TextView[4];
+        String[] pn = {"透镜大小", "放大倍数", "彩边强度", "弹簧刚度"};
+        int[] cur = {p.lensScale, p.zoom, p.rainbow, p.stiffness};
+        int[] min = {100, 110, 0, 120};
+        int[] max = {170, 200, 100, 400};
+        for (int i = 0; i < 4; i++) {
+            final int k = i;
+            labs[i] = new TextView(c);
+            labs[i].setText("  " + pn[i] + "：" + cur[i] + (i < 2 ? "%" : ""));
+            labs[i].setTextColor(MINT); labs[i].setTextSize(11.5f);
+            labs[i].setPadding(0, dp(c, 8), 0, 0);
+            box.addView(labs[i]);
+            sbs[i] = new SeekBar(c);
+            sbs[i].setMax(max[i] - min[i]);
+            sbs[i].setProgress(cur[i] - min[i]);
+            box.addView(sbs[i], new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(c, 34)));
+            sbs[i].setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(SeekBar s, int v, boolean fromUser) {
+                    labs[k].setText("  " + pn[k] + "：" + (v + min[k]) + (k < 2 ? "%" : ""));
+                }
+                @Override public void onStartTrackingTouch(SeekBar s) {}
+                @Override public void onStopTrackingTouch(SeekBar s) {}
+            });
+        }
+
+        TextView info = new TextView(c);
+        info.setText(p.summary());
+        info.setTextSize(10.5f); info.setTextColor(FAINT);
+        info.setPadding(0, dp(c, 10), 0, 0);
+        box.addView(info);
+
+        ScrollView sv = new ScrollView(c);
+        sv.addView(box);
+        AlertDialog.Builder b = new AlertDialog.Builder(c);
+        b.setTitle("液态玻璃 Dock");
+        b.setView(sv);
+        b.setPositiveButton("保存并生效", new DialogInterface.OnClickListener() {
+            @Override public void onClick(DialogInterface d, int w) {
+                p.capsule = cbs[0].isChecked(); p.lens = cbs[1].isChecked();
+                p.optics = cbs[2].isChecked(); p.spring = cbs[3].isChecked();
+                p.plus = cbs[4].isChecked();
+                p.lensScale = sbs[0].getProgress() + min[0];
+                p.zoom = sbs[1].getProgress() + min[1];
+                p.rainbow = sbs[2].getProgress() + min[2];
+                p.stiffness = sbs[3].getProgress() + min[3];
+                p.save();
+                if (onChanged != null) onChanged.run();
+            }
+        });
+        b.setNeutralButton("恢复默认", new DialogInterface.OnClickListener() {
+            @Override public void onClick(DialogInterface d, int w) {
+                p.reset(); p.save();
+                if (onChanged != null) onChanged.run();
+            }
+        });
+        b.setNegativeButton("关闭", null);
+        b.show();
+    }
+
+    /** 给「选中项浅灰小胶囊」用的背景，供各控制台 switchPage 调用。 */
+    public static GradientDrawable selectedPill(Context c) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(GREY_PILL); g.setCornerRadius(dp(c, 12));
+        g.setStroke(dp(c, 1), 0x1AFFFFFF);
+        return g;
+    }
+    /**
+     * ⑤ 中间「＋」的通用点击菜单：仅点击触发，拖拽时不在吸附候选里。
+     * 返回一个可直接传给 {@link #wrap} 的 OnClickListener。
+     */
+    public static View.OnClickListener quickPlus(final Context c,
+            final String[] names, final Runnable[] actions) {
+        return new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                AlertDialog.Builder b = new AlertDialog.Builder(c);
+                b.setTitle("＋  快捷操作");
+                b.setItems(names, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        if (actions != null && w >= 0 && w < actions.length
+                                && actions[w] != null) actions[w].run();
+                    }
+                });
+                b.setNegativeButton("关闭", null);
+                b.show();
+            }
+        };
+    }
+
+    public static int mint() { return MINT; }
+    public static int faint() { return FAINT; }
+}
