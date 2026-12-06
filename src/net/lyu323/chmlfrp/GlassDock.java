@@ -304,7 +304,7 @@ public final class GlassDock {
         public void setActive(int i) { activeIdx = i; }
         public void reload(Context c) { cfg = prefs(c); lens.reload(c); }
 
-        /** items[i] 是 inner tab 条的直接子项，left 即相对本 DockFrame 的 x。 */
+        /** items[] 已由 snapRoots() 映射成 inner 的直接子项，left 即相对 DockFrame 的 x。 */
         private float centerX(int i) {
             if (items == null || i < 0 || i >= items.length || items[i] == null) return getWidth() / 2f;
             return items[i].getLeft() + items[i].getWidth() / 2f;
@@ -457,7 +457,9 @@ public final class GlassDock {
             glyphs[i] = glyphOf(items[i]);
         }
 
-        final DockFrame dock = new DockFrame(c, lens, items, acts, onSwitch, glyphs);
+        // 吸附用「inner 的直接子项」，图标字形仍用原来的 Button/TextView
+        final View[] snap = snapRoots(inner, items);
+        final DockFrame dock = new DockFrame(c, lens, snap, acts, onSwitch, glyphs);
         dock.onPrefsChanged = new Runnable() {
             @Override public void run() {
                 Prefs n = prefs(c);
@@ -477,10 +479,7 @@ public final class GlassDock {
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT));
         }
-        dock.addView(lens, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
-        // ① 选中项浅灰小胶囊高亮（由各 App 的 switchPage 负责；这里补一层顶部高光）
+        // ① 顶部高光（玻璃胶囊的上沿反光）
         final View hi = new View(c);
         final GradientDrawable hg = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
@@ -488,7 +487,11 @@ public final class GlassDock {
         hi.setBackground(hg);
         dock.addView(hi, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(c, 14), Gravity.TOP));
-        hi.bringToFront();
+        // ② 透镜放最上层：不绘制时完全透明，不会挡住普通点击
+        dock.addView(lens, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        lens.bringToFront();
 
         shell.addView(dock, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -516,8 +519,7 @@ public final class GlassDock {
             fix.topMargin = -dp(c, 20);
             plus.setLayoutParams(fix);
             plus.setOnClickListener(onPlus);
-            lens.bringToFront();       // 透镜在最上，＋ 按钮由外层父不裁剪自然冒出
-            plus.bringToFront();
+            plus.bringToFront();       // ＋ 在最上，透镜不绘制时不挡它
         }
 
         // 长按由 DockFrame 内部计时器处理（DOWN 会派给子 View，父 View 的
@@ -525,6 +527,28 @@ public final class GlassDock {
         // 顶部 1dp 分隔线去掉：悬浮胶囊不需要贴底硬线
         shell.setTag("glass_dock");
         return shell;
+    }
+
+    /**
+     * 把 items[]（可能是 Button / TextView，藏在 tab 列内部）映射成
+     * {@code inner} 的直接子 View。否则 {@code getLeft()} 是相对列容器，
+     * 吸附中心会整体偏到左边 —— 这是「④ 吸附到最近图标」算错位置的根因。
+     */
+    private static View[] snapRoots(View inner, View[] items) {
+        View[] out = new View[items == null ? 0 : items.length];
+        if (items == null) return out;
+        for (int i = 0; i < items.length; i++) {
+            View v = items[i];
+            if (v == null) continue;
+            View cur = v;
+            int guard = 0;
+            while (cur != null && cur.getParent() != inner && guard++ < 6) {
+                android.view.ViewParent pp = cur.getParent();
+                cur = (pp instanceof View) ? (View) pp : null;
+            }
+            out[i] = (cur != null && cur.getParent() == inner) ? cur : v;
+        }
+        return out;
     }
 
     private static String glyphOf(View v) {
