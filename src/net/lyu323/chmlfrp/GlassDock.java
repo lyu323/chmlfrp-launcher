@@ -16,10 +16,18 @@ import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
+import android.graphics.Bitmap;
+import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.PixelCopy;
+import android.view.Window;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.OvershootInterpolator;
@@ -47,6 +55,10 @@ import android.widget.TextView;
  *
  * 另附参数面板（长按底栏或设置页进入）：5 个模块独立开关 + 透镜大小 /
  * 放大倍数 / 彩边强度 / 弹簧刚度，低端机自动降级。
+ *
+ * v4.3.4：液态玻璃透镜升级 —— API 26+ 用 PixelCopy 抓 window 像素，
+ * 在水滴裁剪区做真实局部放大 + RGB 色散 + 内边缘暗角；抓图失败才降级
+ * 到字形近似。LensView 强制软件层保证 clipPath 生效。悬浮胶囊视觉再细化。
  *
  * v4.3.3：按用户要求**彻底移除长按弹参数面板**（不再挂任何计时器），
  * 参数面板只从设置页 / ＋ 菜单进；胶囊视觉参照图5 应用商店悬浮栏重做
@@ -155,6 +167,12 @@ public final class GlassDock {
         private float alpha = 1f;        // 收尾渐隐
         private float scale = 1f;        // 收尾缩小
         private String icon = "";
+        // v4.3.4：真·液态玻璃。抓一次 window 像素，在水滴里做局部放大 +
+        // RGB 色散 + 内阴影。API 26+ 用 PixelCopy；低版本/失败降级到字形近似。
+        private Bitmap backdrop = null;
+        private boolean capturing = false;
+        private final Paint bmp = new Paint(Paint.ANTI_ALIAS_FLAG
+                | Paint.FILTER_BITMAP_FLAG);
 
         public LensView(Context c) {
             super(c);
@@ -162,6 +180,39 @@ public final class GlassDock {
             txt.setTextAlign(Paint.Align.CENTER);
             txt.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
             setWillNotDraw(false);
+            // clipPath(水滴) 在硬件加速下部分机型不生效，透镜强制软件层
+            setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+        }
+
+        /** 抓一次当前 window 内容；抓的过程中本 View 不绘制，避免自反馈。 */
+        private void captureBackdrop() {
+            if (Build.VERSION.SDK_INT < 26) return;
+            if (!(getContext() instanceof Activity)) return;
+            try {
+                final Window w = ((Activity) getContext()).getWindow();
+                if (w == null) return;
+                View dv = w.getDecorView();
+                int wpx = dv.getWidth(), hpx = dv.getHeight();
+                if (wpx <= 0 || hpx <= 0) return;
+                final Bitmap bm = Bitmap.createBitmap(wpx, hpx, Bitmap.Config.ARGB_8888);
+                capturing = true;
+                PixelCopy.request(w, new Rect(0, 0, wpx, hpx), bm,
+                        new PixelCopy.OnPixelCopyFinishedListener() {
+                            @Override public void onPixelCopyFinished(int result) {
+                                capturing = false;
+                                if (result == PixelCopy.SUCCESS) {
+                                    Bitmap old = backdrop;
+                                    backdrop = bm;
+                                    if (old != null && !old.isRecycled()) old.recycle();
+                                } else {
+                                    bm.recycle();
+                                }
+                                postInvalidate();
+                            }
+                        }, new Handler(Looper.getMainLooper()));
+            } catch (Throwable ignored) {
+                capturing = false;
+            }
         }
         public void reload(Context c) { cfg = prefs(c); }
 
@@ -176,6 +227,7 @@ public final class GlassDock {
                     * cfg.lensScale / 100f;
             stretch = 0f; alpha = 1f; scale = 1f;
             icon = glyph == null ? "" : glyph;
+            captureBackdrop();
             invalidate();
         }
         public void move(float x, float y, float vx) {
@@ -187,12 +239,19 @@ public final class GlassDock {
         }
         public void setAnim(float a, float s) { alpha = a; scale = s; invalidate(); }
         public void setCenterX(float x) { cx = x; invalidate(); }
-        public void hide() { visible = false; alpha = 1f; scale = 1f; stretch = 0f; invalidate(); }
+        public void hide() {
+            visible = false; alpha = 1f; scale = 1f; stretch = 0f;
+            if (backdrop != null && !backdrop.isRecycled()) {
+                backdrop.recycle(); backdrop = null;
+            }
+            invalidate();
+        }
         public boolean isShowing() { return visible; }
         public float centerX() { return cx; }
 
         @Override protected void onDraw(Canvas cv) {
             super.onDraw(cv);
+            if (capturing) return;          // 抓底层像素这一帧不画自己
             if (!visible || alpha <= 0f) return;
             float rx = baseRx * scale * (1f + stretch);
             float ry = baseRy * scale * (1f - stretch * 0.28f);
@@ -234,6 +293,57 @@ public final class GlassDock {
             cv.drawPath(drop, p);
             p.setShader(null);
 
+            // ③ v4.3.4 真·液态玻璃：把抓到的 window 底层像素按 zoom 倍
+            // 局部放大画进水滴裁剪区，再做 RGB 通道错位 —— 这是真放大，
+            // 不再是「把图标用大字重画一遍」的近似。抓图失败时自动降级。
+            boolean realGlass = false;
+            if (cfg.optics && backdrop != null && !backdrop.isRecycled()) {
+                try {
+                    float zoom = Math.max(1.1f, cfg.zoom / 100f);
+                    float srcW = rx * 2f / zoom, srcH = ry * 2f / zoom;
+                    int bw = backdrop.getWidth(), bh = backdrop.getHeight();
+                    int l = Math.max(0, Math.min(bw - 1, (int) (cx - srcW / 2f)));
+                    int t = Math.max(0, Math.min(bh - 1, (int) (cy - srcH / 2f)));
+                    int r = Math.min(bw, Math.max(l + 1, (int) (cx + srcW / 2f)));
+                    int b = Math.min(bh, Math.max(t + 1, (int) (cy + srcH / 2f)));
+                    Rect src = new Rect(l, t, r, b);
+                    RectF dst = new RectF(cx - rx, cy - ry, cx + rx, cy + ry);
+                    int save = cv.save();
+                    cv.clipPath(drop);
+                    // 底层内容
+                    bmp.setAlpha((int) (a * 0.62f));
+                    bmp.setColorFilter(null);
+                    cv.drawBitmap(backdrop, src, dst, bmp);
+                    // 红/蓝通道轻微错位 → 色散（只在有彩边参数时）
+                    if (cfg.rainbow > 0) {
+                        float off = dp(getContext(), 1.6f) * cfg.rainbow / 100f;
+                        RectF dr = new RectF(dst); dr.offset(-off, 0);
+                        RectF db = new RectF(dst); db.offset(off, 0);
+                        android.graphics.ColorMatrix cmR = new android.graphics.ColorMatrix(
+                                new float[]{1,0,0,0,0, 0,0,0,0,0, 0,0,0,0,0, 0,0,0,1,0});
+                        android.graphics.ColorMatrix cmB = new android.graphics.ColorMatrix(
+                                new float[]{0,0,0,0,0, 0,0,0,0,0, 0,0,1,0,0, 0,0,0,1,0});
+                        bmp.setAlpha((int) (a * 0.16f * cfg.rainbow / 100f));
+                        bmp.setColorFilter(new android.graphics.ColorMatrixColorFilter(cmR));
+                        cv.drawBitmap(backdrop, src, dr, bmp);
+                        bmp.setColorFilter(new android.graphics.ColorMatrixColorFilter(cmB));
+                        cv.drawBitmap(backdrop, src, db, bmp);
+                    }
+                    bmp.setColorFilter(null);
+                    // 内边缘暗角：玻璃厚边
+                    p.setStyle(Paint.Style.FILL);
+                    p.setShader(new RadialGradient(cx, cy, Math.max(rx, ry),
+                            0x00000000, 0x44081426, Shader.TileMode.CLAMP));
+                    p.setAlpha(a);
+                    cv.drawPath(drop, p);
+                    p.setShader(null);
+                    cv.restoreToCount(save);
+                    realGlass = true;
+                } catch (Throwable ignored) {
+                    realGlass = false;
+                }
+            }
+
             // ③ 彩边：红/绿/蓝三通道错位描边模拟色散
             if (cfg.optics && cfg.rainbow > 0) {
                 int rb = (int) (a * cfg.rainbow / 100f * 0.55f);
@@ -266,8 +376,8 @@ public final class GlassDock {
                        cx + rx * 0.18f, cy - ry * 0.76f);
             cv.drawPath(hl, p);
 
-            // ③ 放大近似：把图标以更大字号重绘在透镜内（Canvas 近似，非像素折射）
-            if (icon.length() > 0) {
+            // ③ 降级路径：抓不到底层像素时，把图标以更大字号重绘在透镜内
+            if (!realGlass && icon.length() > 0) {
                 float sz = dp(getContext(), 18) * cfg.zoom / 100f * scale;
                 txt.setTextSize(sz);
                 txt.setColor(Color.argb((int) (a * 0.35f), 255, 120, 120));
