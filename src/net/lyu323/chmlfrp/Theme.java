@@ -39,18 +39,19 @@ public final class Theme {
     }
 
     private static Def base() {
+        // v4.1.0：默认底改成 Aurora 墨黑，21 套主题里用户自选的仍可覆盖
         return new Def()
-                .c(0xFFF3F6FA, 0xFFFFFFFF, 0xFFDDE4ED, 0xFF263238, 0xFF78909C)
-                .a(0xFF1565C0, 0xFF0D47A1, 0xFFE3F2FD, 0xFF2E7D32, 0xFFC62828, 0xFFED6C02)
-                .x(0xFF1E272C, 0xFFCFD8DC, 0xFFFAFCFF, 0xFFF5F8FC, 0xFFFFFFFF)
-                .h(0xFF0D47A1, 0xFF1565C0);
+                .c(0xFF080C13, 0xFF121A27, 0xFF25364D, 0xFFEAF2FF, 0xFF94AAC4)
+                .a(0xFF5EE6C4, 0xFF2FB89B, 0xFF163A38, 0xFF4ADE80, 0xFFFB7185, 0xFFFBBF24)
+                .x(0xFF080D15, 0xFFBBD3EA, 0xFF0F1724, 0xFF101A28, 0xFF111A28)
+                .h(0xFF10283C, 0xFF0B1626);
     }
 
     private static Def plain() { return base().g(0, 0, 0, 0, 0, 0); }
 
     public static final Def[] ALL = new Def[]{
         // ---- 0..9：v2.3 原有，id 保持不变，老用户偏好不失效 ----
-        plain().n("白间", "清爽浅色 · 默认", false, false, "浅色"),
+        plain().n("Aurora", "墨黑 · 薄荷 · 全新默认", true, false, "深色"),
 
         new Def().n("夜间", "护眼深色", true, false, "深色")
               .c(0xFF101720, 0xFF1C2631, 0xFF33404E, 0xFFECEFF4, 0xFF9AAAB8)

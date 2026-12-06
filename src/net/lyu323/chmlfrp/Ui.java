@@ -18,29 +18,34 @@ public final class Ui {
     public static boolean GLASS = false;
     public static int THEME_ID = 0;
 
-    public static int BLUE = 0xFF1565C0;
-    public static int BLUE_DARK = 0xFF0D47A1;
-    public static int BLUE_LIGHT = 0xFFE3F2FD;
-    public static int BG = 0xFFF3F6FA;
-    public static int CARD = 0xFFFFFFFF;
-    public static int LINE = 0xFFDDE4ED;
-    public static int TEXT = 0xFF263238;
-    public static int MUTED = 0xFF78909C;
-    public static int GREEN = 0xFF2E7D32;
-    public static int RED = 0xFFC62828;
-    public static int LOG_BG = 0xFF1E272C;
-    public static int LOG_FG = 0xFFCFD8DC;
-    public static int INPUT_BG = 0xFFFAFCFF;
-    public static int PREVIEW_BG = 0xFFF5F8FC;
-    public static int BAR_BG = 0xFFFFFFFF;
-    public static int WARN = 0xFFED6C02;
-    public static int HEADER_START = 0xFF0D47A1;
-    public static int HEADER_END = 0xFF1565C0;
+    // ===== v4.1.0 Aurora：控制台与统一壳共用同一套色板（推倒重来）=====
+    public static int BLUE       = 0xFF5EE6C4;  // 主强调：薄荷
+    public static int BLUE_DARK  = 0xFF2FB89B;
+    public static int BLUE_LIGHT = 0xFF163A38;
+    public static int BG         = 0xFF080C13;
+    public static int CARD       = 0xFF121A27;
+    public static int LINE       = 0xFF25364D;
+    public static int TEXT       = 0xFFEAF2FF;
+    public static int MUTED      = 0xFF94AAC4;
+    public static int GREEN      = 0xFF4ADE80;
+    public static int RED        = 0xFFFB7185;
+    public static int LOG_BG     = 0xFF080D15;
+    public static int LOG_FG     = 0xFFBBD3EA;
+    public static int INPUT_BG   = 0xFF0F1724;
+    public static int PREVIEW_BG = 0xFF101A28;
+    public static int BAR_BG     = 0xFF111A28;
+    public static int WARN       = 0xFFFBBF24;
+    public static int HEADER_START = 0xFF10283C;
+    public static int HEADER_END   = 0xFF0B1626;
+    public static boolean AURORA = true;
 
     private static int GLASS_CARD = 0;
     private static int GLASS_STROKE = 0;
 
     private Ui() {}
+
+    /** v4.1.0：Aurora 主强调色（与统一壳 Design.ACCENT 同值）。 */
+    public static int ACCENT() { return 0xFF5EE6C4; }
 
     /** 兼容旧调用。 */
     public static void apply(boolean dark) { apply(dark ? 1 : 0); }
@@ -103,21 +108,21 @@ public final class Ui {
         GradientDrawable g = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 new int[]{HEADER_START, HEADER_END});
-        g.setCornerRadius(dp(c, 20));
+        g.setCornerRadius(dp(c, 24));
         l.setBackground(g);
         l.setPadding(dp(c, 16), dp(c, 15), dp(c, 16), dp(c, 15));
 
         TextView t = new TextView(c);
         t.setText(title);
         t.setTextSize(16);
-        t.setTextColor(0xFFFFFFFF);
+        t.setTextColor(TEXT);
         t.setTypeface(null, Typeface.BOLD);
         l.addView(t);
 
         TextView s = new TextView(c);
         s.setText(sub);
         s.setTextSize(12);
-        s.setTextColor(0xFFD6E9FF);
+        s.setTextColor(MUTED);
         s.setPadding(0, dp(c, 5), 0, 0);
         l.addView(s);
         return l;
@@ -139,7 +144,7 @@ public final class Ui {
         TextView t = new TextView(c);
         t.setText("▎ " + s);
         t.setTextSize(15);
-        t.setTextColor(BLUE);
+        t.setTextColor(ACCENT());
         t.setTypeface(null, Typeface.BOLD);
         t.setLetterSpacing(0.03f);
         return t;
@@ -167,7 +172,7 @@ public final class Ui {
             l.setBackground(g);
             l.setElevation(dp(c, 6));
         } else {
-            l.setBackground(roundStroke(CARD, LINE, 1, 16, c));
+            l.setBackground(roundStroke(CARD, LINE, 1, 20, c));
         }
         int p = dp(c, 16);
         l.setPadding(p, p, p, p);
@@ -359,11 +364,11 @@ public final class Ui {
         Button b = new Button(c);
         b.setText(text);
         b.setAllCaps(false);
-        b.setTextSize(12.5f);
+        b.setTextSize(13f);
         b.setMaxLines(2);
         b.setLineSpacing(dp(c, 1), 1f);
         b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setMinHeight(dp(c, 42));
+        b.setMinHeight(dp(c, 46));
         b.setPadding(dp(c, 8), dp(c, 6), dp(c, 8), dp(c, 6));
         b.setOnClickListener(l);
         b.setLayoutParams(new LinearLayout.LayoutParams(
@@ -372,9 +377,9 @@ public final class Ui {
         int fill = style == 0 ? BLUE : (GLASS ? GLASS_CARD : CARD);
         int stroke = style == 0 ? BLUE
                 : style == 1 ? BLUE : style == 3 ? RED : (GLASS ? GLASS_STROKE : LINE);
-        int txt = style == 0 ? 0xFFFFFFFF
+        int txt = style == 0 ? 0xFF06231D
                 : style == 1 ? BLUE : style == 3 ? RED : TEXT;
-        int radius = GLASS ? 14 : 10;
+        int radius = 18;
         int sw = style == 0 ? 0 : (GLASS ? 1 : 2);
         GradientDrawable n = roundStroke(fill, stroke, sw, radius, c);
         GradientDrawable p = roundStroke(style == 0 ? BLUE_DARK : BLUE_LIGHT, stroke,
@@ -427,7 +432,7 @@ public final class Ui {
         b.setTextSize(11);
         b.setLineSpacing(dp(c, 1), 1f);
         b.setTypeface(Typeface.DEFAULT);
-        b.setBackground(round(active ? BLUE_LIGHT : 0x00000000, 10, c));
+        b.setBackground(round(active ? BLUE_LIGHT : 0x00000000, 16, c));
         b.setTextColor(active ? BLUE : MUTED);
         b.setMinHeight(dp(c, 52));
         b.setPadding(dp(c, 4), dp(c, 6), dp(c, 4), dp(c, 4));
