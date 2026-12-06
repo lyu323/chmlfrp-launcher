@@ -48,6 +48,10 @@ import android.widget.TextView;
  * 另附参数面板（长按底栏或设置页进入）：5 个模块独立开关 + 透镜大小 /
  * 放大倍数 / 彩边强度 / 弹簧刚度，低端机自动降级。
  *
+ * v4.3.2 修复：普通点击底栏不再误弹参数面板（长按计时改到
+ * dispatchTouchEvent 成对收发）、不再闪一下透镜（拖拽才显示）、参数面板
+ * 从系统白底改深色玻璃底（亮色文字才看得清）。
+ *
  * v4.3.1 修复：LensView 从 DockFrame 移到 Activity decor 的全屏 overlay。
  * v4.3.0 把它当 MATCH_PARENT 子 View 放进 WRAP_CONTENT 的 FrameLayout，
  * 把整个底栏撑成全屏高 —— 内容区被挤空、Tab 看起来跑到顶部、透镜半径
@@ -342,24 +346,41 @@ public final class GlassDock {
             float[] o = origin(); return x + o[0];
         }
 
+        /**
+         * v4.3.2：长按计时统一在 dispatchTouchEvent 里「发」和「收」。
+         *
+         * 之前在 onInterceptTouchEvent 的 DOWN 里 postDelayed，却指望
+         * onTouchEvent 的 UP 去 remove —— 但普通点击时 DOWN 返回 false，
+         * 事件被子 Tab 消费，UP 根本不回到父 View 的 onTouchEvent，于是
+         * 560ms 后计时器照样触发，**点一下底栏就弹出参数面板**。
+         * dispatchTouchEvent 是分发起点，DOWN / UP / CANCEL 一定都经过它，
+         * 所以在这里成对处理才可靠。
+         */
+        @Override public boolean dispatchTouchEvent(MotionEvent ev) {
+            int a = ev.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN) postDelayed(longPress, 560L);
+            if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL)
+                removeCallbacks(longPress);
+            return super.dispatchTouchEvent(ev);
+        }
+
         @Override public boolean onInterceptTouchEvent(MotionEvent ev) {
             int a = ev.getActionMasked();
             if (a == MotionEvent.ACTION_DOWN) {
                 downX = lastX = ev.getX(); downY = ev.getY();
                 lastT = System.currentTimeMillis();
                 dragging = false; settling = false;
-                postDelayed(longPress, 560L);          // 长按胶囊 → 参数面板
-                int idx = nearest(ev.getX());
-                float[] g = decorXY(ev.getX(), ev.getY());
-                // 固定 58dp：绝不再用 getHeight()，避免任何父容器撑高时
-                // 透镜半径被放大成整屏（v4.3.0 巨型水滴的根因）
-                lens.show(g[0], g[1], glyph(idx), dp(getContext(), 58));
+                // v4.3.2：普通点击不再闪一下透镜；只有真正开始拖拽才冒出。
+                lens.hide();
                 return false;                    // 让子 View 正常点击
             }
             if (a == MotionEvent.ACTION_MOVE && !dragging
                     && Math.abs(ev.getX() - downX) > dp(getContext(), 12)) {
                 dragging = true;
                 removeCallbacks(longPress);
+                // ② 按住并拖动才冒出水滴透镜（固定 58dp 基准）
+                float[] g = decorXY(ev.getX(), ev.getY());
+                lens.show(g[0], g[1], glyph(nearest(ev.getX())), dp(getContext(), 58));
                 return true;                     // 接管：跟手 + 吸附
             }
             return false;
@@ -377,7 +398,7 @@ public final class GlassDock {
                 return true;
             }
             if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
-                removeCallbacks(longPress);
+                removeCallbacks(longPress);   // 双保险，dispatch 已统一处理
                 if (dragging && !settling) {
                     settling = true;
                     // ⑤ 候选只有 tab 项，中间「＋」不在 items 里，天然跳过
@@ -626,12 +647,16 @@ public final class GlassDock {
         final Prefs p = prefs(c);
         LinearLayout box = new LinearLayout(c);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(c, 18), dp(c, 14), dp(c, 18), dp(c, 8));
+        box.setPadding(dp(c, 20), dp(c, 18), dp(c, 20), dp(c, 10));
+        // v4.3.2：之前是系统 AlertDialog 白底 + Aurora 亮色文字，浅灰/薄荷
+        // 字全糊在白底上看不清。整块自定义 View 改深蓝玻璃底，文字配色才成立。
+        GradientDialogBg(box, c);
 
         TextView title = new TextView(c);
-        title.setText("🫧  液态玻璃底栏 · 参数面板");
-        title.setTextSize(16); title.setTextColor(TEXT);
+        title.setText("液态玻璃 Dock  ·  参数面板");
+        title.setTextSize(17); title.setTextColor(TEXT);
         title.setTypeface(null, Typeface.BOLD);
+        title.setPadding(0, 0, 0, dp(c, 2));
         box.addView(title);
 
         TextView tip = new TextView(c);
@@ -696,7 +721,7 @@ public final class GlassDock {
         ScrollView sv = new ScrollView(c);
         sv.addView(box);
         AlertDialog.Builder b = new AlertDialog.Builder(c);
-        b.setTitle("液态玻璃 Dock");
+        // 不设系统 title：标题已画在深色自定义 View 里，避免白标题栏割裂
         b.setView(sv);
         b.setPositiveButton("保存并生效", new DialogInterface.OnClickListener() {
             @Override public void onClick(DialogInterface d, int w) {
@@ -718,7 +743,35 @@ public final class GlassDock {
             }
         });
         b.setNegativeButton("关闭", null);
-        b.show();
+        final AlertDialog dlg = b.show();
+        styleDialog(dlg, c);
+    }
+
+    /** 统一给弹窗铺深色玻璃底 + 染按钮文字（浅色系统主题下也清晰）。 */
+    private static void GradientDialogBg(View box, Context c) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(0xFF0E1622);
+        g.setCornerRadius(dp(c, 20));
+        g.setStroke(dp(c, 1), 0x335EE6C4);
+        box.setBackground(g);
+    }
+    private static void styleDialog(final AlertDialog dlg, Context c) {
+        if (dlg == null || dlg.getWindow() == null) return;
+        dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xFF0E1622));
+        dlg.getWindow().setDimAmount(0.72f);
+        // 按钮在 show() 之后才实例化，post 到队列末尾再染色
+        dlg.getWindow().getDecorView().post(new Runnable() {
+            @Override public void run() {
+                try {
+                    tint(dlg.getButton(DialogInterface.BUTTON_POSITIVE));
+                    tint(dlg.getButton(DialogInterface.BUTTON_NEUTRAL));
+                    tint(dlg.getButton(DialogInterface.BUTTON_NEGATIVE));
+                } catch (Throwable ignored) {}
+            }
+        });
+    }
+    private static void tint(android.widget.Button b) {
+        if (b != null) { b.setTextColor(MINT); b.setAllCaps(false); b.setTextSize(13); }
     }
 
     /** 给「选中项浅灰小胶囊」用的背景，供各控制台 switchPage 调用。 */
@@ -736,16 +789,41 @@ public final class GlassDock {
             final String[] names, final Runnable[] actions) {
         return new View.OnClickListener() {
             @Override public void onClick(View v) {
+                LinearLayout menu = new LinearLayout(c);
+                menu.setOrientation(LinearLayout.VERTICAL);
+                menu.setPadding(dp(c, 12), dp(c, 14), dp(c, 12), dp(c, 8));
+                GradientDialogBg(menu, c);
+                for (int i = 0; i < names.length; i++) {
+                    final int w = i;
+                    TextView it = new TextView(c);
+                    it.setText("   " + names[i]);
+                    it.setTextSize(14);
+                    it.setTextColor(TEXT);
+                    it.setPadding(dp(c, 10), dp(c, 13), dp(c, 10), dp(c, 13));
+                    GradientDrawable row = new GradientDrawable();
+                    row.setColor(0x00182638); row.setCornerRadius(dp(c, 12));
+                    it.setBackground(row);
+                    it.setOnClickListener(new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            if (actions != null && w < actions.length && actions[w] != null)
+                                try { actions[w].run(); } catch (Throwable ignored) {}
+                            // 用 tag 把 dialog 传进来关闭
+                            Object tag = menu.getTag();
+                            if (tag instanceof AlertDialog) ((AlertDialog) tag).dismiss();
+                        }
+                    });
+                    menu.addView(it, new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT));
+                }
+                ScrollView sv = new ScrollView(c);
+                sv.addView(menu);
                 AlertDialog.Builder b = new AlertDialog.Builder(c);
-                b.setTitle("＋  快捷操作");
-                b.setItems(names, new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) {
-                        if (actions != null && w >= 0 && w < actions.length
-                                && actions[w] != null) actions[w].run();
-                    }
-                });
+                b.setView(sv);
                 b.setNegativeButton("关闭", null);
-                b.show();
+                final AlertDialog dlg = b.show();
+                menu.setTag(dlg);
+                styleDialog(dlg, c);
             }
         };
     }

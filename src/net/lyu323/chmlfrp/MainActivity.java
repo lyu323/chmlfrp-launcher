@@ -483,12 +483,15 @@ public class MainActivity extends Activity {
                 },
                 GlassDock.quickPlus(this,
                         new String[]{"控制台", "配置", "日志", "设置",
+                                     "💻  多语言终端 / 扩展包",
                                      "🫧  液态玻璃底栏参数"},
                         new Runnable[]{
                             new Runnable() { @Override public void run() { switchPage(0); } },
                             new Runnable() { @Override public void run() { switchPage(1); } },
                             new Runnable() { @Override public void run() { switchPage(2); } },
                             new Runnable() { @Override public void run() { switchPage(3); } },
+                            new Runnable() { @Override public void run() {
+                                LangTerminal.show(MainActivity.this); } },
                             new Runnable() { @Override public void run() {
                                 GlassDock.showSettings(MainActivity.this, null); } }
                         }),
