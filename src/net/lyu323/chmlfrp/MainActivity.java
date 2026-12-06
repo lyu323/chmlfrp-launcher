@@ -1531,6 +1531,10 @@ public class MainActivity extends Activity {
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { showAccessDoctor(); }
                 }), Ui.gap(this, 6));
+        upd.addView(Ui.button(this, "🆕 v4.0.10 同步了什么（断点续传）", 1,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { showWhatsNew410(); }
+                }), Ui.gap(this, 6));
         upd.addView(Ui.row(this,
                 Ui.button(this, "在 GitHub 点个 Star", 2, new View.OnClickListener() {
                     @Override public void onClick(View v) { openGithub(UpdateChecker.STAR_URL); }
@@ -3449,6 +3453,43 @@ public class MainActivity extends Activity {
                         }
                     })
                     .setNegativeButton("关闭", null)
+                    .show();
+        } catch (Throwable t) { toast("打开失败"); }
+    }
+
+    /** v4.0.10：同步统一启动器的新功能说明。 */
+    private void showWhatsNew410() {
+        try {
+            android.widget.LinearLayout box2 = new android.widget.LinearLayout(this);
+            box2.setOrientation(android.widget.LinearLayout.VERTICAL);
+            box2.setPadding(Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8));
+            android.widget.TextView tv = new android.widget.TextView(this);
+            tv.setText(
+                "本轮同步统一隧道启动器 v4.0.10：\n\n"
+              + "① 下载断点续传\n"
+              + "   网络断了 / 手动关掉再回来，已下载的 .part 不会丢；\n"
+              + "   重试带 Range 从断点继续，不用重头下几十 MB。\n"
+              + "   失败时也保留进度，文案会提示「连上网可续传」。\n\n"
+              + "② 统一壳新增（本控制台不含）\n"
+              + "   · 全局观感：字号 / 布局密度 / 动效 / 强调色一处设置全 App 生效\n"
+              + "   · 首屏状态总览卡，一眼看差在哪一步\n"
+              + "   · 设置备份 / 恢复（脱敏剪贴板文本）\n"
+              + "   · 站点模板库 4 套零依赖页面\n"
+              + "   · 本机使用记录时间线\n"
+              + "   · 端口速查与一键改端口\n\n"
+              + "③ 访问排障仍是两条最常见\n"
+              + "   · 页面不存在 → 本地端口上没服务，先探测\n"
+              + "   · -159 证书名不匹配 → 免费域名改用 http://\n\n"
+              + "本 App 不提供服务器、节点、域名或证书。");
+            tv.setTextSize(12);
+            tv.setTextColor(Ui.TEXT);
+            tv.setLineSpacing(Ui.dp(this, 3), 1f);
+            box2.addView(tv);
+            new GlassDialog.Builder(this)
+                    .setTitle("🆕 v4.0.10 同步了什么")
+                    .setTip("断点续传 + 统一壳新功能", 2)
+                    .setView(box2)
+                    .setNegativeButton("知道了", null)
                     .show();
         } catch (Throwable t) { toast("打开失败"); }
     }

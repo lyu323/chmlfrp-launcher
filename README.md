@@ -118,15 +118,15 @@ bash build.sh
 
 | 分组 | APK | 大小 | 直链 |
 | --- | --- | --- | --- |
-| 统一 2 版 | `UnifiedLauncher-v4.0.9.apk` 主包 | 12 MB | https://github.com/lyu323/unified-launcher/releases/download/v4.0.9/UnifiedLauncher-v4.0.9.apk |
-| 统一 2 版 | `UnifiedLauncher-v4.0.9-allabi.apk` | 30 MB | https://github.com/lyu323/unified-launcher/releases/download/v4.0.9/UnifiedLauncher-v4.0.9-allabi.apk |
-| chm 2 版 | `ChmlFrpLauncher-v3.3.3-arm64.apk` | 13 MB | https://github.com/lyu323/chmlfrp-launcher/releases/download/v3.3.3/ChmlFrpLauncher-v3.3.3-arm64.apk |
-| chm 2 版 | `ChmlFrpLauncher-v3.3.3-allarch.apk` | 41 MB | https://github.com/lyu323/chmlfrp-launcher/releases/download/v3.3.3/ChmlFrpLauncher-v3.3.3-allarch.apk |
-| cpo 1 版 | `CpolarLauncher-v1.4.3.apk` | 34 MB | https://github.com/lyu323/cpolar-launcher/releases/download/v1.4.3/CpolarLauncher-v1.4.3.apk |
+| 统一 2 版 | `UnifiedLauncher-v4.0.10.apk` 主包 | 12 MB | https://github.com/lyu323/unified-launcher/releases/download/v4.0.10/UnifiedLauncher-v4.0.10.apk |
+| 统一 2 版 | `UnifiedLauncher-v4.0.10-allabi.apk` | 30 MB | https://github.com/lyu323/unified-launcher/releases/download/v4.0.10/UnifiedLauncher-v4.0.10-allabi.apk |
+| chm 2 版 | `ChmlFrpLauncher-v3.3.4-arm64.apk` | 13 MB | https://github.com/lyu323/chmlfrp-launcher/releases/download/v3.3.4/ChmlFrpLauncher-v3.3.4-arm64.apk |
+| chm 2 版 | `ChmlFrpLauncher-v3.3.4-allarch.apk` | 41 MB | https://github.com/lyu323/chmlfrp-launcher/releases/download/v3.3.4/ChmlFrpLauncher-v3.3.4-allarch.apk |
+| cpo 1 版 | `CpolarLauncher-v1.4.4.apk` | 34 MB | https://github.com/lyu323/cpolar-launcher/releases/download/v1.4.4/CpolarLauncher-v1.4.4.apk |
 
-- 🏠 [统一隧道启动器 · v4.0.9（2 个 APK）](https://github.com/lyu323/unified-launcher)
-- 📦 [ChmlFrp 启动器 · v3.3.3（2 个 APK）](https://github.com/lyu323/chmlfrp-launcher)
-- 🌐 [Cpolar 启动器 · v1.4.3（1 个仓库）](https://github.com/lyu323/cpolar-launcher)
+- 🏠 [统一隧道启动器 · v4.0.10（2 个 APK）](https://github.com/lyu323/unified-launcher)
+- 📦 [ChmlFrp 启动器 · v3.3.4（2 个 APK）](https://github.com/lyu323/chmlfrp-launcher)
+- 🌐 [Cpolar 启动器 · v1.4.4（1 个仓库）](https://github.com/lyu323/cpolar-launcher)
 - 🗄 [归档 Release（历史 APK + 全部源码）](https://github.com/lyu323/unified-launcher/releases/tag/archive)
 
 三个仓库同一轮同步发版，App 内也有「📦 全版本下载中心 / 相关版本」页可直接打开直链。

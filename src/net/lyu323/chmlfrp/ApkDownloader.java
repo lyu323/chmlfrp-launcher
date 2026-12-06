@@ -13,18 +13,14 @@ import java.net.URL;
 import java.util.zip.ZipFile;
 
 /**
- * v4.0.9：「本地下载」——从 GitHub Release 资产直下到 App 私有目录。
+ * v4.0.10：「本地下载」——GitHub Release 资产直下到 App 私有目录。
  *
- * 【本轮修的两个真问题】
- *  ① 以前只有一根进度条，没有实时网速 / 已下大小 / 百分比 / 剩余时间。
- *     现在每 400ms 采样一次瞬时速度，回调 {@link Callback#stats(long, long)}，
- *     同时用 {@link Callback#state(String)} 播报「连接中 / 下载中 / 校验中 / 完成」。
- *  ② 以前下载完只 dismiss 弹窗，安装能不能拉起全看 ROM 心情。
- *     现在由调用方走 {@link ApkInstaller}，用 ACTION_INSTALL_PACKAGE + 未知来源授权引导。
+ * v4.0.9 已修：实时网速 / 阶段播报 / ZipFile 完整性校验 / 交给 ApkInstaller 拉起安装。
+ * v4.0.10 新增：**断点续传**。网络断了、切 Wi-Fi、手动关掉再回来，
+ * 已下载的 .part 不会丢，重试时带 Range 头从断点继续，不用重头下 40MB。
  *
- * 安全边界（没变）：只接受 https 且 host 在 GitHub 资产白名单；重定向后再校验一次；
- * 文件名白名单防穿越；校验长度、ZIP 魔数与 AndroidManifest.xml 条目；
- * 不静默安装，是否安装由用户在系统界面确认。
+ * 安全边界不变：https + GitHub 资产白名单（重定向后再校验）、文件名白名单、
+ * PK 魔数 + AndroidManifest.xml 条目校验、不静默安装。
  */
 public final class ApkDownloader {
     private ApkDownloader() {}
@@ -68,7 +64,6 @@ public final class ApkDownloader {
         } catch (Exception e) { return null; }
     }
 
-    /** 人类可读大小：调用方展示用。 */
     public static String size(long n) {
         if (n <= 0L) return "—";
         if (n >= 1048576L) return String.format(java.util.Locale.CHINA, "%.1f MB", n / 1048576.0);
@@ -76,7 +71,6 @@ public final class ApkDownloader {
         return n + " B";
     }
 
-    /** 实时速度文字。 */
     public static String speed(long bps) {
         if (bps <= 0L) return "—";
         if (bps >= 1048576L) return String.format(java.util.Locale.CHINA, "%.1f MB/s", bps / 1048576.0);
@@ -92,9 +86,7 @@ public final class ApkDownloader {
 
     public interface Callback {
         void progress(long done, long total);
-        /** 每 ~400ms 一次：瞬时网速（字节/秒）与预计剩余秒数（-1 表示未知）。 */
         void stats(long speedBps, long etaSec);
-        /** 阶段播报：连接中 / 下载中 / 校验中 / 完成，正在拉起安装… */
         void state(String s);
         void done(File file);
         void error(String msg);
@@ -134,30 +126,40 @@ public final class ApkDownloader {
         File part = new File(dir, name + ".part");
         File out = new File(dir, name);
         try {
+            // ---- v4.0.10 断点续传：有 .part 就带 Range 从断点继续 ----
+            long resume = part.isFile() ? part.length() : 0L;
             conn = (HttpURLConnection) new URL(url).openConnection();
             conn.setConnectTimeout(12000);
             conn.setReadTimeout(20000);
             conn.setInstanceFollowRedirects(true);
             conn.setRequestProperty("Accept", "application/octet-stream");
-            conn.setRequestProperty("User-Agent", "UnifiedLauncher/4.0.9");
+            conn.setRequestProperty("User-Agent", "UnifiedLauncher/4.0.10");
+            if (resume > 0L) conn.setRequestProperty("Range", "bytes=" + resume + "-");
             conn.connect();
             if (!hostAllowed(conn.getURL().getHost()))
                 throw new Exception("重定向到了非 GitHub 地址");
             int code = conn.getResponseCode();
-            if (code != 200) throw new Exception("HTTP " + code);
-            long total = conn.getHeaderFieldLong("Content-Length", -1L);
-            state(h, cb, "开始下载 · 总大小 " + (total > 0 ? size(total) : "未知（分块传输）"));
+            if (code != 200 && code != 206) throw new Exception("HTTP " + code);
+            // 206 = 服务端接受续传；返回 200 说明不支持 Range，老老实实重头下
+            boolean appending = (code == 206 && resume > 0L);
+            if (!appending) resume = 0L;
+            long left = conn.getHeaderFieldLong("Content-Length", -1L);
+            final long total = appending ? (left > 0 ? resume + left : -1L) : left;
+            if (appending)
+                state(h, cb, "↻ 从 " + size(resume) + " 断点续传（不用重头下）");
+            else
+                state(h, cb, "开始下载 · 总大小 " + (total > 0 ? size(total) : "未知（分块传输）"));
+
             InputStream in = conn.getInputStream();
-            FileOutputStream fo = new FileOutputStream(part);
+            FileOutputStream fo = new FileOutputStream(part, appending);
             byte[] buf = new byte[32768];
-            long done = 0L, lastPost = 0L;
-            long sampleAt = System.currentTimeMillis(), sampleBytes = 0L;
+            long done = resume, lastPost = 0L;
+            long sampleAt = System.currentTimeMillis(), sampleBytes = done;
             int n;
             while ((n = in.read(buf)) > 0) {
                 fo.write(buf, 0, n);
                 done += n;
                 long now = System.currentTimeMillis();
-                // 每 400ms 采样一次真实瞬时速度，主线程回调节流刷新
                 if (now - sampleAt >= 400L) {
                     long sp = (done - sampleBytes) * 1000L / Math.max(1L, now - sampleAt);
                     long et = (sp > 0L && total > done) ? (total - done) / sp : -1L;
@@ -177,17 +179,24 @@ public final class ApkDownloader {
             }
             fo.flush(); fo.close(); in.close();
             state(h, cb, "下载完成 · 正在校验 APK 完整性");
-            if (done < 1024L * 1024L) throw new Exception("文件过小，可能不是 APK");
+            if (done < 1024L * 1024L) {
+                part.delete();   // 坏文件不能留着，否则下次会一直从坏断点续传
+                throw new Exception("文件过小，可能不是 APK");
+            }
             java.io.RandomAccessFile raf = new java.io.RandomAccessFile(part, "r");
             byte[] head = new byte[2];
             int got = raf.read(head); raf.close();
-            if (got != 2 || head[0] != 'P' || head[1] != 'K')
+            if (got != 2 || head[0] != 'P' || head[1] != 'K') {
+                part.delete();
                 throw new Exception("下载内容不是 APK（ZIP）");
+            }
             ZipFile zf = null;
             try {
                 zf = new ZipFile(part);
-                if (zf.getEntry("AndroidManifest.xml") == null)
+                if (zf.getEntry("AndroidManifest.xml") == null) {
+                    part.delete();
                     throw new Exception("APK 缺少 AndroidManifest.xml，可能下载不完整");
+                }
             } finally { if (zf != null) try { zf.close(); } catch (Exception ignored) {} }
             if (out.exists() && !out.delete()) throw new Exception("无法覆盖旧文件");
             if (!part.renameTo(out)) throw new Exception("写入失败");
@@ -200,9 +209,9 @@ public final class ApkDownloader {
     private static String friendly(Exception e) {
         String m = String.valueOf(e);
         if (m.contains("UnknownHost") || m.contains("ENETUNREACH") || m.contains("Unable to resolve"))
-            return "网络不可用，无法下载";
+            return "网络不可用，无法下载（已保留进度，连上网可续传）";
         if (m.contains("timed out") || m.contains("SocketTimeout"))
-            return "下载超时，请重试或换网络";
+            return "下载超时（已保留进度，重试会从断点继续）";
         if (m.contains("非 GitHub") || m.contains("白名单") || m.contains("不合法"))
             return m;
         return "下载失败：" + m;
