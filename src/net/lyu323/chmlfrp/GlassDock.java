@@ -48,6 +48,10 @@ import android.widget.TextView;
  * 另附参数面板（长按底栏或设置页进入）：5 个模块独立开关 + 透镜大小 /
  * 放大倍数 / 彩边强度 / 弹簧刚度，低端机自动降级。
  *
+ * v4.3.3：按用户要求**彻底移除长按弹参数面板**（不再挂任何计时器），
+ * 参数面板只从设置页 / ＋ 菜单进；胶囊视觉参照图5 应用商店悬浮栏重做
+ * （28dp 圆角、双层描边、顶部高光、底部冷光、提亮选中胶囊、＋ 渐变）。
+ *
  * v4.3.2 修复：普通点击底栏不再误弹参数面板（长按计时改到
  * dispatchTouchEvent 成对收发）、不再闪一下透镜（拖拽才显示）、参数面板
  * 从系统白底改深色玻璃底（亮色文字才看得清）。
@@ -70,7 +74,7 @@ public final class GlassDock {
     private static final int GLASS_BG   = 0xCC101827;   // 半透明：内容可透出
     private static final int GLASS_LINE = 0x33FFFFFF;
     private static final int MINT       = 0xFF5EE6C4;
-    private static final int GREY_PILL = 0xFF223047;   // 选中项浅灰小胶囊
+    private static final int GREY_PILL = 0xFF3A4E68;   // v4.3.3 选中项浅灰小胶囊（参照图5 提亮）
     private static final int TEXT       = 0xFFEAF2FF;
     private static final int FAINT      = 0xFF627A96;
 
@@ -292,17 +296,9 @@ public final class GlassDock {
         private String[] glyphs;
         /** 参数面板保存后由外层刷新胶囊颜色。 */
         public Runnable onPrefsChanged;
-        private final Runnable longPress = new Runnable() {
-            @Override public void run() {
-                lens.hide(); dragging = false;
-                showSettings(getContext(), new Runnable() {
-                    @Override public void run() {
-                        reload(getContext());
-                        if (onPrefsChanged != null) onPrefsChanged.run();
-                    }
-                });
-            }
-        };
+        // v4.3.3：按用户要求**移除长按弹参数面板**这个交互。
+        // 参数面板仍可从「工具 → 外观与偏好」或底栏「＋」菜单进入，
+        // 但底栏本身只保留「点击切页 / 拖拽吸附」，不再挂任何计时器。
 
         public DockFrame(Context c, LensView lv, View[] it,
                          View.OnClickListener[] ac, Runnable sw, String[] gl) {
@@ -347,20 +343,10 @@ public final class GlassDock {
         }
 
         /**
-         * v4.3.2：长按计时统一在 dispatchTouchEvent 里「发」和「收」。
-         *
-         * 之前在 onInterceptTouchEvent 的 DOWN 里 postDelayed，却指望
-         * onTouchEvent 的 UP 去 remove —— 但普通点击时 DOWN 返回 false，
-         * 事件被子 Tab 消费，UP 根本不回到父 View 的 onTouchEvent，于是
-         * 560ms 后计时器照样触发，**点一下底栏就弹出参数面板**。
-         * dispatchTouchEvent 是分发起点，DOWN / UP / CANCEL 一定都经过它，
-         * 所以在这里成对处理才可靠。
+         * v4.3.3：底栏不再有任何长按计时器，自然也不需要成对收发。
+         * 保留 dispatchTouchEvent 只为注释说明事件流，直接交给 super。
          */
         @Override public boolean dispatchTouchEvent(MotionEvent ev) {
-            int a = ev.getActionMasked();
-            if (a == MotionEvent.ACTION_DOWN) postDelayed(longPress, 560L);
-            if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL)
-                removeCallbacks(longPress);
             return super.dispatchTouchEvent(ev);
         }
 
@@ -377,7 +363,6 @@ public final class GlassDock {
             if (a == MotionEvent.ACTION_MOVE && !dragging
                     && Math.abs(ev.getX() - downX) > dp(getContext(), 12)) {
                 dragging = true;
-                removeCallbacks(longPress);
                 // ② 按住并拖动才冒出水滴透镜（固定 58dp 基准）
                 float[] g = decorXY(ev.getX(), ev.getY());
                 lens.show(g[0], g[1], glyph(nearest(ev.getX())), dp(getContext(), 58));
@@ -398,7 +383,6 @@ public final class GlassDock {
                 return true;
             }
             if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
-                removeCallbacks(longPress);   // 双保险，dispatch 已统一处理
                 if (dragging && !settling) {
                     settling = true;
                     // ⑤ 候选只有 tab 项，中间「＋」不在 items 里，天然跳过
@@ -490,11 +474,17 @@ public final class GlassDock {
         slp.setMargins(dp(c, 14), dp(c, 6), dp(c, 14), dp(c, 12));
         shell.setPadding(dp(c, 7), dp(c, 6), dp(c, 7), dp(c, 6));
 
-        final GradientDrawable glass = new GradientDrawable();
-        glass.setColor(cfg.capsule ? GLASS_BG : 0xFF101827);
-        glass.setCornerRadius(dp(c, 26));
-        glass.setStroke(dp(c, 1), GLASS_LINE);
+        // v4.3.3：参照图5 应用商店的悬浮胶囊 —— 更大圆角、更亮的玻璃、
+        // 双层描边 + 顶部高光 + 底部柔光，四周留白更明显，像「浮」在内容上。
+        final GradientDrawable glass = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{cfg.capsule ? 0xE62A3C52 : 0xFF101827,
+                          cfg.capsule ? 0xE6162436 : 0xFF0B1220});
+        glass.setCornerRadius(dp(c, 28));
+        glass.setStroke(dp(c, 1), cfg.capsule ? 0x66B9E8FF : GLASS_LINE);
         shell.setBackground(glass);
+        // 外层再套一圈极淡的光晕，纯 Canvas 近似，不依赖 RenderEffect
+        shell.setElevation(dp(c, 10));
 
         if (inner != null) {
             inner.setBackground(null);           // 原顶部分隔线/实底去掉
@@ -541,7 +531,10 @@ public final class GlassDock {
         dock.onPrefsChanged = new Runnable() {
             @Override public void run() {
                 Prefs n = prefs(c);
-                glass.setColor(n.capsule ? GLASS_BG : 0xFF101827);
+                glass.setColors(n.capsule
+                        ? new int[]{0xE62A3C52, 0xE6162436}
+                        : new int[]{0xFF101827, 0xFF0B1220});
+                glass.setStroke(dp(c, 1), n.capsule ? 0x66B9E8FF : GLASS_LINE);
                 glass.invalidateSelf();
                 shell.invalidate();
             }
@@ -561,10 +554,19 @@ public final class GlassDock {
         final View hi = new View(c);
         final GradientDrawable hg = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x22FFFFFF, 0x00000000});
+                new int[]{0x3AFFFFFF, 0x0AFFFFFF, 0x00000000});
+        hg.setCornerRadii(new float[]{dp(c,28),dp(c,28),dp(c,28),dp(c,28),0,0,0,0});
         hi.setBackground(hg);
         dock.addView(hi, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(c, 14), Gravity.TOP));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(c, 18), Gravity.TOP));
+        // 底部一条极淡的冷光，让胶囊下沿不「沉」进背景
+        final View lo = new View(c);
+        final GradientDrawable lg = new GradientDrawable(
+                GradientDrawable.Orientation.BOTTOM_TOP,
+                new int[]{0x1A6EE6FF, 0x00000000});
+        lo.setBackground(lg);
+        dock.addView(lo, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(c, 10), Gravity.BOTTOM));
         // ② 透镜在 decor overlay（上面已 addView），这里不再放任何
         //    MATCH_PARENT 子项 —— DockFrame 高度只由 inner tab 条决定。
 
@@ -579,9 +581,11 @@ public final class GlassDock {
             plus.setTextSize(17);
             plus.setTextColor(0xFF08131C);
             plus.setAllCaps(false);
-            GradientDrawable pg = new GradientDrawable();
-            pg.setColor(MINT); pg.setCornerRadius(dp(c, 22));
-            pg.setStroke(dp(c, 2), 0x66FFFFFF);
+            GradientDrawable pg = new GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    new int[]{0xFF7CF3D6, MINT});
+            pg.setCornerRadius(dp(c, 22));
+            pg.setStroke(dp(c, 2), 0x99FFFFFF);
             plus.setBackground(pg);
             plus.setPadding(0, 0, 0, dp(c, 2));
             FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(
@@ -595,9 +599,11 @@ public final class GlassDock {
             plus.setLayoutParams(fix);
             plus.setOnClickListener(onPlus);
             plus.bringToFront();       // ＋ 在最上，透镜不绘制时不挡它
+            plus.setElevation(dp(c, 8));
         }
 
-        // 长按由 DockFrame 内部计时器处理（DOWN 会派给子 View，父 View 的
+        // v4.3.3：长按弹窗已移除，底栏只做「点击切页 / 拖拽吸附」。
+        // 旧注释：
         // onLongClick 不可靠），这里只保留一个状态标记。
         // 顶部 1dp 分隔线去掉：悬浮胶囊不需要贴底硬线
         shell.setTag("glass_dock");
@@ -776,9 +782,11 @@ public final class GlassDock {
 
     /** 给「选中项浅灰小胶囊」用的背景，供各控制台 switchPage 调用。 */
     public static GradientDrawable selectedPill(Context c) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(GREY_PILL); g.setCornerRadius(dp(c, 12));
-        g.setStroke(dp(c, 1), 0x1AFFFFFF);
+        GradientDrawable g = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xFF4A6180, 0xFF2E4159});
+        g.setCornerRadius(dp(c, 14));
+        g.setStroke(dp(c, 1), 0x55B9E8FF);
         return g;
     }
     /**

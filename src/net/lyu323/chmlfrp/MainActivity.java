@@ -3838,6 +3838,19 @@ public class MainActivity extends Activity {
             String title = info.tag + (info.name.length() > 0 ? " · " + info.name : "");
             box.addView(Ui.osRow(this, "Release", title, "", true), Ui.match());
             box.addView(Ui.osRow(this, "下载页", info.htmlUrl, "", false), Ui.match());
+            // v4.3.3：两个版本的启动器列出全部 APK 让用户自己选；
+            // 单包项目（Cpolar）显示 1 张卡并注明「只有一个包」。
+            if (info.newer) {
+                final String vt = info.tag.length() > 0
+                        ? info.tag : "v" + UpdateChecker.APP_VERSION;
+                box.addView(UpdateVariants.choices(this, vt,
+                        new UpdateVariants.OnPick() {
+                            @Override public void onPick(String url, String asset) {
+                                info.apkUrl = url;
+                                startLocalDownload(info, pb, st);
+                            }
+                        }), Ui.match());
+            }
             String plain = UpdateChecker.plain(info.body);
             if (plain.length() > 0) {
                 if (plain.length() > 700) plain = plain.substring(0, 700) + "…";
