@@ -1523,6 +1523,14 @@ public class MainActivity extends Activity {
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { relatedVersions(); }
                 }), Ui.gap(this, 6));
+        upd.addView(Ui.button(this, "📖 新手引导 / 常见问题", 1,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { showNewbieGuide(); }
+                }), Ui.gap(this, 6));
+        upd.addView(Ui.button(this, "🩺 公网访问排障（页面不存在 / -159）", 1,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { showAccessDoctor(); }
+                }), Ui.gap(this, 6));
         upd.addView(Ui.row(this,
                 Ui.button(this, "在 GitHub 点个 Star", 2, new View.OnClickListener() {
                     @Override public void onClick(View v) { openGithub(UpdateChecker.STAR_URL); }
@@ -3368,6 +3376,83 @@ public class MainActivity extends Activity {
      * 列出统一 2 版 + chm 2 版 + cpo 1 版共 5 个 APK 与 3 个仓库主页，
      * 从任意一个独立启动器都能走到另外两个。
      */
+    /** v4.0.9：新手引导 / 常见问题。 */
+    private void showNewbieGuide() {
+        try {
+            android.widget.LinearLayout box2 = new android.widget.LinearLayout(this);
+            box2.setOrientation(android.widget.LinearLayout.VERTICAL);
+            box2.setPadding(Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8));
+            android.widget.TextView tv = new android.widget.TextView(this);
+            tv.setText(AccessTips.guide());
+            tv.setTextSize(12);
+            tv.setTextColor(Ui.TEXT);
+            tv.setLineSpacing(Ui.dp(this, 3), 1f);
+            box2.addView(tv);
+            new GlassDialog.Builder(this)
+                    .setTitle("📖 新手引导")
+                    .setTip("3 分钟跑通 · 不提供服务器", 2)
+                    .setView(box2)
+                    .setNegativeButton("知道了", null)
+                    .show();
+        } catch (Throwable t) { toast("打开失败"); }
+    }
+
+    /** v4.0.9：公网访问排障（按症状选一条）。 */
+    private void showAccessDoctor() {
+        try {
+            android.widget.LinearLayout box2 = new android.widget.LinearLayout(this);
+            box2.setOrientation(android.widget.LinearLayout.VERTICAL);
+            box2.setPadding(Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8));
+            for (int i = 0; i < AccessTips.TITLES.length; i++) {
+                final int idx = i;
+                box2.addView(Ui.button(this, AccessTips.TITLES[i], 1,
+                        new View.OnClickListener() {
+                            @Override public void onClick(View v) { showAccessCase(idx); }
+                        }), Ui.gap(this, 5));
+            }
+            android.widget.TextView tip = new android.widget.TextView(this);
+            tip.setText("免费三级域名请用 http://，不要用 https://；本 App 不提供服务器、域名或证书。");
+            tip.setTextSize(11);
+            tip.setTextColor(Ui.MUTED);
+            tip.setPadding(0, Ui.dp(this, 10), 0, 0);
+            box2.addView(tip);
+            new GlassDialog.Builder(this)
+                    .setTitle("🩺 公网访问排障")
+                    .setTip("按你看到的现象选一条", 2)
+                    .setView(box2)
+                    .setNegativeButton("关闭", null)
+                    .show();
+        } catch (Throwable t) { toast("打开失败"); }
+    }
+
+    private void showAccessCase(final int idx) {
+        try {
+            android.widget.LinearLayout box2 = new android.widget.LinearLayout(this);
+            box2.setOrientation(android.widget.LinearLayout.VERTICAL);
+            box2.setPadding(Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8));
+            android.widget.TextView tv = new android.widget.TextView(this);
+            tv.setText(AccessTips.DETAILS[idx]);
+            tv.setTextSize(12);
+            tv.setTextColor(Ui.TEXT);
+            tv.setLineSpacing(Ui.dp(this, 3), 1f);
+            box2.addView(tv);
+            new GlassDialog.Builder(this)
+                    .setTitle("🩺 排障")
+                    .setTip(AccessTips.TITLES[idx], 2)
+                    .setView(box2)
+                    .setPositiveButton("复制清单", new android.content.DialogInterface.OnClickListener() {
+                        @Override public void onClick(android.content.DialogInterface d, int w) {
+                            android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                                    getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                            if (cm != null) cm.setText(AccessTips.DETAILS[idx]);
+                            toast("已复制");
+                        }
+                    })
+                    .setNegativeButton("关闭", null)
+                    .show();
+        } catch (Throwable t) { toast("打开失败"); }
+    }
+
     private void relatedVersions() {
         try {
             android.widget.LinearLayout box2 = new android.widget.LinearLayout(this);
@@ -3592,46 +3677,66 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** v3.3.0：App 内本地下载 APK，不跳浏览器；下载完只调起系统安装界面。 */
+    /**
+     * v4.0.9：本地下载 —— 实时网速 / 百分比 / 已下大小 / 剩余时间 / 阶段播报，
+     * 下载完走 ApkInstaller（ACTION_INSTALL_PACKAGE + 未知来源授权引导）真正拉起安装。
+     */
     private void startLocalDownload(final UpdateChecker.Info info,
                                     final android.widget.ProgressBar pb,
                                     final TextView st) {
         if (info.apkUrl.length() == 0) { toast("该 Release 暂无 APK 资产"); return; }
         pb.setVisibility(View.VISIBLE);
+        pb.setMax(1000);
         pb.setProgress(0);
-        st.setText("正在从 GitHub 直接下载 APK… 不跳浏览器、不自动安装");
-        ApkDownloader.start(this, info.apkUrl, new ApkDownloader.Callback() {
-            @Override public void progress(long done, long total) {
-                if (total > 0) pb.setProgress((int) (done * 100L / total));
-                st.setText("已下载 " + (done / 1048576L) + " MB"
-                        + (total > 0 ? " / " + (total / 1048576L) + " MB" : "")
-                        + " · 请稍候，完成后会调起系统安装界面");
+        try {
+            pb.setProgressTintList(android.content.res.ColorStateList.valueOf(0xFF26BFA0));
+            pb.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFFD9E3EE));
+        } catch (Throwable ignored) {}
+        st.setText("准备下载…");
+        final long[] done = {0L}, total = {-1L}, spd = {0L}, eta = {-1L};
+        final java.io.File[] apk = {null};
+        final Runnable refresh = new Runnable() {
+            @Override public void run() {
+                if (total[0] > 0) pb.setProgress((int) (done[0] * 1000L / total[0]));
+                String a = total[0] > 0
+                        ? (done[0] * 100L / total[0]) + "%  ·  " + ApkDownloader.size(done[0])
+                          + " / " + ApkDownloader.size(total[0])
+                        : "已下载 " + ApkDownloader.size(done[0]) + "  ·  总大小未知";
+                String b = "⚡ " + ApkDownloader.speed(spd[0]) + "  ·  " + ApkDownloader.eta(eta[0]);
+                st.setText(a + "\n" + b);
             }
+        };
+        ApkDownloader.start(this, info.apkUrl, new ApkDownloader.Callback() {
+            @Override public void progress(long d, long t) { done[0] = d; total[0] = t; refresh.run(); }
+            @Override public void stats(long s, long e) { spd[0] = s; eta[0] = e; refresh.run(); }
+            @Override public void state(String s) { st.setText(s); }
             @Override public void done(java.io.File f) {
-                pb.setProgress(100);
-                st.setText("下载完成：" + f.getName() + " · 正在调起系统安装界面");
-                toast("下载完成，请在系统安装界面确认（不强制更新）");
-                installApk(f);
+                apk[0] = f;
+                done[0] = f.length(); total[0] = f.length();
+                pb.setProgress(1000); refresh.run();
+                String err = ApkInstaller.install(MainActivity.this,
+                        ApkProvider.uri(MainActivity.this, f.getName()), f);
+                if (err == null) {
+                    st.setText("✅ 下载完成（" + ApkDownloader.size(f.length())
+                            + "）· 已拉起系统安装界面\n是否安装由你确认（不强制更新）");
+                    toast("请在系统安装界面确认");
+                } else {
+                    st.setText("⚠ " + err + "\nAPK 路径：" + f.getAbsolutePath());
+                    copy(f.getAbsolutePath());
+                    toast(err);
+                }
             }
             @Override public void error(String msg) {
-                st.setText("下载失败：" + msg + " · 可改用「打开 Releases 下载页」");
+                st.setText("❌ 下载失败：" + msg + "\n可改用「打开 Releases 下载页」或换个网络重试");
                 toast(msg);
             }
         });
     }
 
-    /** 只把 content:// 交给系统安装界面，是否安装由用户确认；失败给兜底提示。 */
+    /** 只把 content:// 交给系统安装界面；失败复制路径兜底。 */
     private void installApk(java.io.File f) {
-        try {
-            Intent i = new Intent(Intent.ACTION_VIEW);
-            i.setDataAndType(ApkProvider.uri(this, f.getName()), ApkProvider.MIME);
-            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
-                    | Intent.FLAG_ACTIVITY_NEW_TASK);
-            startActivity(i);
-        } catch (Exception e) {
-            copy(f.getAbsolutePath());
-            toast("无法调起安装界面，已复制 APK 路径，可在文件管理器里打开安装");
-        }
+        String err = ApkInstaller.install(this, ApkProvider.uri(this, f.getName()), f);
+        if (err != null) { copy(f.getAbsolutePath()); toast(err); }
     }
 
     /** 结果弹窗：Markdown 更新说明可读化 + 本地下载 + 查看完整日志。 */
