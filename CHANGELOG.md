@@ -1,3 +1,11 @@
+## v3.6.7 · 同步统一 v4.3.7
+
+- 新增 `DownloadNotify.java`：通知栏显示下载进度 / 实时网速 / 剩余时间，支持暂停 / 继续 / 取消，关弹窗与退后台都不断
+- 4 份 `Ui.java` 合并成同一模板，cpo 组件与 chm 逐字一致
+- 头部重做：固定 Aurora 深色玻璃、16sp 单行标题、104→60dp
+- 新增 `AppDocs.java` 文档详情页（8 段带目录）；about 里 ~250 行散乱说明全部收敛
+- 业务功能 100% 保留；5 个 APK 互链同步
+
 ## v3.6.6 · 同步统一 v4.3.6（UI 架构统一）
 
 - 新增 `ConsoleFrame.java`，与统一 `UiFrame` 同构：AppBar 槽 / 4 页切 visibility 不重建 / 玻璃操作条 / GlassDock 悬浮胶囊

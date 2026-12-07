@@ -15,9 +15,9 @@ public final class RelatedLinks {
 
     private RelatedLinks() {}
 
-    public static final String UNI_TAG = "v4.3.6";
-    public static final String CHM_TAG = "v3.6.6";
-    public static final String CPO_TAG = "v1.7.6";
+    public static final String UNI_TAG = "v4.3.7";
+    public static final String CHM_TAG = "v3.6.7";
+    public static final String CPO_TAG = "v1.7.7";
 
     public static final String UNI_REPO = "https://github.com/lyu323/unified-launcher";
     public static final String CHM_REPO = "https://github.com/lyu323/chmlfrp-launcher";
@@ -25,11 +25,11 @@ public final class RelatedLinks {
 
     /** 5 个产物：统一 2 + chm 2 + cpo 1。 */
     public static final String[][] APK = {
-        {"统一隧道启动器 · 主包", UNI_TAG, "unified-launcher", "UnifiedLauncher-v4.3.6.apk", "约 12 MB · arm64 手机"},
-        {"统一隧道启动器 · 全 ABI", UNI_TAG, "unified-launcher", "UnifiedLauncher-v4.3.6-allabi.apk", "约 30 MB · 32 位 / x86_64"},
-        {"ChmlFrp 启动器 · arm64", CHM_TAG, "chmlfrp-launcher", "ChmlFrpLauncher-v3.6.6-arm64.apk", "约 13 MB"},
-        {"ChmlFrp 启动器 · allarch", CHM_TAG, "chmlfrp-launcher", "ChmlFrpLauncher-v3.6.6-allarch.apk", "约 41 MB"},
-        {"Cpolar 启动器 · 单包", CPO_TAG, "cpolar-launcher", "CpolarLauncher-v1.7.6.apk", "约 34 MB"},
+        {"统一隧道启动器 · 主包", UNI_TAG, "unified-launcher", "UnifiedLauncher-v4.3.7.apk", "约 12 MB · arm64 手机"},
+        {"统一隧道启动器 · 全 ABI", UNI_TAG, "unified-launcher", "UnifiedLauncher-v4.3.7-allabi.apk", "约 30 MB · 32 位 / x86_64"},
+        {"ChmlFrp 启动器 · arm64", CHM_TAG, "chmlfrp-launcher", "ChmlFrpLauncher-v3.6.7-arm64.apk", "约 13 MB"},
+        {"ChmlFrp 启动器 · allarch", CHM_TAG, "chmlfrp-launcher", "ChmlFrpLauncher-v3.6.7-allarch.apk", "约 41 MB"},
+        {"Cpolar 启动器 · 单包", CPO_TAG, "cpolar-launcher", "CpolarLauncher-v1.7.7.apk", "约 34 MB"},
     };
 
     public static final String[][] REPOS = {
@@ -46,7 +46,7 @@ public final class RelatedLinks {
     public static String report() {
         StringBuilder b = new StringBuilder();
         b.append("📦 全版本互链 · 统一 2 版 + chm 2 版 + cpo 1 版\n");
-        b.append("当前仓库：chmlfrp-launcher v3.6.6\n\n");
+        b.append("当前仓库：chmlfrp-launcher v3.6.7\n\n");
         for (String[] a : APK) {
             b.append("  ").append(a[0]).append("  ").append(a[1]).append("\n")
              .append("    ").append(a[3]).append(" · ").append(a[4]).append("\n")

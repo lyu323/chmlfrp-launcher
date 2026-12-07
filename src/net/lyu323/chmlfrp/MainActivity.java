@@ -443,6 +443,7 @@ public class MainActivity extends Activity {
         c2.addView(logCard(), Ui.gap(this, 8));
 
         LinearLayout c3 = cf.pages[3];
+        c3.addView(AppDocs.entry(this), 0);   // v4.3.7 文档详情入口
         c3.addView(Ui.section(this, "设备与适配"));
         c3.addView(deviceCard(), Ui.gap(this, 10));
         c3.addView(Ui.section(this, "运行与系统"));
@@ -473,98 +474,96 @@ public class MainActivity extends Activity {
     }
 
     private View header() {
+        // v4.3.7：紧凑 Aurora 头部。固定深色玻璃，不再随 21 套主题染成玫红 /
+        // 蓝紫（图94）；标题 16sp 单行（原来 22sp 且被挤成两行），副标题与
+        // 运行时长合并一行，整体高度从 ~104dp 降到约 60dp。
+        // 「联系作者 / QQ」入口移到原来的 authorDialog()，头部不再单独占一行。
         LinearLayout hd = new LinearLayout(this);
         hd.setOrientation(LinearLayout.HORIZONTAL);
         GradientDrawable g = new GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{Ui.HEADER_START, Ui.HEADER_END});
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{0xE62A3C52, 0xE6162436});
+        g.setCornerRadius(Ui.dp(this, 18));
+        g.setStroke(1, 0x665EE6C4);
         hd.setBackground(g);
-        int p = Ui.dp(this, 16);
-        hd.setPadding(p, Ui.dp(this, 16), p, Ui.dp(this, 16));
+        int p = Ui.dp(this, 12);
+        hd.setPadding(p, Ui.dp(this, 9), p, Ui.dp(this, 9));
         hd.setGravity(android.view.Gravity.CENTER_VERTICAL);
 
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
-
-        // 标题行：标题 + 右侧「联系作者」（v2.9）
         LinearLayout titleRow = new LinearLayout(this);
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
         titleRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
         TextView t = new TextView(this);
         t.setText("ChmlFrp 启动器");
-        t.setTextSize(19);
+        t.setTextSize(16);
         t.setSingleLine(true);
         t.setEllipsize(android.text.TextUtils.TruncateAt.END);
         t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setTextColor(0xFFFFFFFF);
+        t.setTextColor(0xFFEAF2FF);
         titleRow.addView(t, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        TextView author = new TextView(this);
-        author.setText("✉ 联系作者");
-        author.setTextSize(10);
-        author.setTypeface(Typeface.DEFAULT_BOLD);
-        author.setTextColor(0xFFFFFFFF);
-        author.setBackground(Ui.round(0x33FFFFFF, 14, this));
-        int ap = Ui.dp(this, 9);
-        author.setPadding(ap, Ui.dp(this, 5), ap, Ui.dp(this, 5));
-        author.setOnClickListener(new View.OnClickListener() {
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView ver = new TextView(this);
+        ver.setText("v" + AppInfo.VERSION);
+        ver.setTextSize(9.5f);
+        ver.setTypeface(Typeface.DEFAULT_BOLD);
+        ver.setTextColor(0xFF5EE6C4);
+        ver.setBackground(Ui.round(0x225EE6C4, 12, this));
+        int vp = Ui.dp(this, 8);
+        ver.setPadding(vp, Ui.dp(this, 3), vp, Ui.dp(this, 3));
+        ver.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { authorDialog(); }
         });
-        titleRow.addView(author);
+        titleRow.addView(ver);
         texts.addView(titleRow);
 
-        TextView sub = new TextView(this);
-        sub.setText("安卓端 frpc · v2 API · 免 Root · v" + AppInfo.VERSION);
-        sub.setTextSize(11);
-        sub.setTextColor(0xFFD6E4FF);
-        sub.setPadding(0, Ui.dp(this, 3), 0, 0);
-        texts.addView(sub);
-        // v3.0：把「功能标签」和「QQ 链接」合并成一行，头部少一行、不再挤压内容
-        TextView qq = new TextView(this);
-        qq.setText("多隧道 · 隐藏后台  ·  🔗 点击加作者 QQ 好友");
-        qq.setTextSize(10);
-        qq.setSingleLine(true);
-        qq.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        qq.setTextColor(0xFFBBDEFB);
-        qq.setPaintFlags(qq.getPaintFlags()
-                | android.graphics.Paint.UNDERLINE_TEXT_FLAG);
-        qq.setPadding(0, Ui.dp(this, 2), 0, 0);
-        qq.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { openQq(); }
-        });
-        texts.addView(qq);
-
+        // 一行副标题 + 运行时长，取代原来「副标题 / QQ / uptime」三行
+        LinearLayout subRow = new LinearLayout(this);
+        subRow.setOrientation(LinearLayout.HORIZONTAL);
+        subRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        TextView s = new TextView(this);
+        s.setText("安卓端 frpc · v2 API · 免 Root");
+        s.setTextSize(10);
+        s.setTextColor(0xFF94AAC4);
+        s.setSingleLine(true);
+        s.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        subRow.addView(s, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         tvUptime = new TextView(this);
         tvUptime.setText("未运行");
-        tvUptime.setTextSize(11);
-        tvUptime.setTextColor(0xFFBBDEFB);
-        tvUptime.setPadding(0, Ui.dp(this, 2), 0, 0);
-        texts.addView(tvUptime);
+        tvUptime.setTextSize(9.5f);
+        tvUptime.setTextColor(0xFF5EE6C4);
+        tvUptime.setSingleLine(true);
+        subRow.addView(tvUptime);
+        texts.addView(subRow);
         hd.addView(texts, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         btnTheme = new Button(this);
         btnTheme.setText("◐");
-        btnTheme.setTextSize(18);
+        btnTheme.setTextSize(15);
         btnTheme.setAllCaps(false);
-        btnTheme.setBackground(Ui.round(0x33FFFFFF, 20, this));
+        btnTheme.setBackground(Ui.round(0x33FFFFFF, 18, this));
         btnTheme.setTextColor(0xFFFFFFFF);
         btnTheme.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { themeDialog(); }
         });
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(
-                Ui.dp(this, 38), Ui.dp(this, 38));
+                Ui.dp(this, 32), Ui.dp(this, 32));
         tp.setMargins(Ui.dp(this, 6), 0, Ui.dp(this, 6), 0);
         hd.addView(btnTheme, tp);
 
         tvPill = new TextView(this);
         tvPill.setText("○ 未运行");
-        tvPill.setTextSize(12);
-        tvPill.setTypeface(Typeface.DEFAULT_BOLD);
+        tvPill.setTextSize(10.5f);
+        if (tvPill instanceof Button)
+            ((Button) tvPill).setAllCaps(false);
         tvPill.setTextColor(0xFFFFFFFF);
-        tvPill.setBackground(Ui.round(0x33FFFFFF, 16, this));
-        int pp = Ui.dp(this, 9);
-        tvPill.setPadding(pp, Ui.dp(this, 6), pp, Ui.dp(this, 6));
+        tvPill.setBackground(Ui.round(0x225EE6C4, 14, this));
+        int pp = Ui.dp(this, 8);
+        tvPill.setPadding(pp, Ui.dp(this, 5), pp, Ui.dp(this, 5));
+        
         hd.addView(tvPill);
         return hd;
     }
@@ -3726,7 +3725,7 @@ public class MainActivity extends Activity {
             pb.setProgressTintList(android.content.res.ColorStateList.valueOf(0xFF26BFA0));
             pb.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFFD9E3EE));
         } catch (Throwable ignored) {}
-        st.setText("准备下载…");
+        st.setText("准备下载… · 通知栏同步显示进度 / 网速，可暂停 / 继续 / 取消");
         final long[] done = {0L}, total = {-1L}, spd = {0L}, eta = {-1L};
         final java.io.File[] apk = {null};
         final Runnable refresh = new Runnable() {
@@ -3740,7 +3739,7 @@ public class MainActivity extends Activity {
                 st.setText(a + "\n" + b);
             }
         };
-        ApkDownloader.start(this, info.apkUrl, new ApkDownloader.Callback() {
+        DownloadNotify.start(this, info.apkUrl, "ChmlFrp 启动器 更新包", new ApkDownloader.Callback() {
             @Override public void progress(long d, long t) { done[0] = d; total[0] = t; refresh.run(); }
             @Override public void stats(long s, long e) { spd[0] = s; eta[0] = e; refresh.run(); }
             @Override public void state(String s) { st.setText(s); }
@@ -3907,148 +3906,24 @@ public class MainActivity extends Activity {
     }
 
     private void about() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
-
-        box.addView(Ui.osTitle(this, "使用帮助", "v3.3.0"), Ui.gap(this, 8));
-        box.addView(Ui.osTip(this,
-                "本 App 是第三方本地启动器：只负责在你手机本地运行 frpc 内核，"
-                + "不提供任何服务器；唯一外部连接是官方 API 与官方节点。", 2), Ui.gap(this, 12));
-
-        box.addView(Ui.section(this, "使用流程"));
-        box.addView(Ui.osRow(this, "① 面板创建隧道", "节点 / 协议 / 本地 IP 与端口", "", true), Ui.match());
-        box.addView(Ui.osRow(this, "② 登录", "OAuth 授权，或粘贴令牌直登 / 多账号切换", "", true), Ui.match());
-        box.addView(Ui.osRow(this, "③ 选择隧道", "「所有隧道」可多选，一次启动多条", "", true), Ui.match());
-        box.addView(Ui.osRow(this, "④ 拉取配置并启动", "到日志页看「映射启动成功」", "", false), Ui.match());
-
-        box.addView(Ui.section(this, "当前版本新增"));
-        box.addView(Ui.osTip(this,
-                "· 更新弹窗新增「⬇ 本地下载」：直接在 App 内从 GitHub Release 拉取 APK，不跳浏览器；"
-                + "下载完调起系统安装界面，是否安装由你确认，不静默安装\n"
-                + "· 启动后自动检查更新：有新版本才弹窗，没有完全静默；不是强制更新，同一版本只提醒一次，"
-                + "设置里可关闭\n"
-                + "· 更新说明不再显示原始 Markdown：自动整理成好读的文字；可点「查看更新日志」"
-                + "到 GitHub 仓库 CHANGELOG.md 看每一版更新了什么\n"
-                + "· 新增 3D 动态特效启动界面（旋转线框多面体 / 光环 / 粒子 / 扫描光 / 呼吸进度条），"
-                + "设置里可关闭，关闭后启动更快更省电\n"
-                + "· 免责声明与域名清单如实补充自动检查、资产 CDN 与本地下载（需你确认安装）", 0),
-                Ui.gap(this, 10));
-
-        box.addView(Ui.section(this, "历史更新"));
-        box.addView(Ui.osTip(this,
-                "· 修复 Cpolar 启动器「装了 QQ 却跳浏览器」：移植 QQ 官方直达通道（两个 App 现已一致）\n"
-                + "· 两个 App 统一改用 net.lyu323.* 包名，与开源仓库归属一致\n"
-                + "· 检查更新加 10 分钟本机缓存：重复点不重复联网，结果弹窗标注是否命中缓存\n"
-                + "· 检查更新结果新增「复制 APK 下载直链」「↻ 强制刷新」，设置页显示上次检查时间\n"
-                + "· 关于页「开源许可声明」改为内联 MIT 全文弹窗，不必跳浏览器\n"
-                + "· 长按版本号可复制构建信息（版本 / 包名 / 仓库），方便直接发作者排障\n"
-                + "· 联系作者弹窗统一：本机检测、可选 QQ 号、独立「用浏览器打开」、不自动复制", 0),
-                Ui.gap(this, 10));
-
-        box.addView(Ui.section(this, "历史更新"));
-        box.addView(Ui.osTip(this,
-                "· 新增「检查更新」：连接本项目 GitHub Releases，手动点击才联网，只读取版本信息\n"
-                + "· 设置页「版本更新」卡片：检查更新 / 项目地址 / GitHub Star / 更新日志\n"
-                + "· 关于页新增项目与更新行：检查更新、项目地址、Star、更新日志、开源许可、另一项目入口\n"
-                + "· 发现新版本弹窗显示 Release 标题、更新说明与下载入口，不自动下载、不静默安装\n"
-                + "· 免责声明与域名清单如实补充 GitHub 更新检查（不点不联网）", 0), Ui.gap(this, 10));
-
-        box.addView(Ui.section(this, "v3.0.1 修复"));
-        box.addView(Ui.osTip(this,
-                "· 修复「装了 QQ 只跳到 QQ 主界面」：改用 QQ 官方落地页的 Android 通道 "
-                + "mqqopensdkapi://bizAgent/qm/qr 直达加好友页\n"
-                + "· 修复 v3.0 的 queryIntentActivities 假阴性：不再「先查再跳」，"
-                + "直接拉起并靠异常判成败，OriginOS 上不再误判成无通道\n"
-                + "· 内置短链 302 解析出的官方落地页（带 k），点击零联网直达；可手动刷新\n"
-                + "· 解析出落地页 rawuin，补一条 mqqapi 资料卡备用通道\n"
-                + "· 不再自动复制链接：只有点「复制链接」才写剪贴板，3 秒内重复点不重复写\n"
-                + "· 未装 QQ 时明确提示手动复制，不再静默覆盖剪贴板", 0), Ui.gap(this, 10));
-
-        box.addView(Ui.section(this, "v3.0 新增"));
-        box.addView(Ui.osTip(this,
-                "· 修复「装了 QQ 却跳浏览器」：声明包可见性 + 强制把短链交给 QQ，"
-                + "装了 QQ 时绝不悄悄落浏览器\n"
-                + "· 联系作者弹窗显示本机检测结果，可填 QQ 号走官方 mqqwpa 通道，"
-                + "「用浏览器打开」独立成按钮\n"
-                + "· 修复守护竞态：旧代次不再清掉新进程，消除网络恢复后反复 code=143 自杀循环\n"
-                + "· 停止导致的读取中断统一记为正常收尾，不再报红色 [异常]\n"
-                + "· 令牌校验结果收敛：状态不变或 5 分钟内不重复刷日志\n"
-                + "· 控制台首屏收紧：签到中心默认折叠，标题不再折成两行\n"
-                + "· 玻璃弹窗遮罩与内容底加深，底层文字不再透出重叠\n"
-                + "· 新增「一键自检」：内核 / ABI / 配置 / 令牌 / 守护 / QQ 跳转一次汇总\n"
-                + "· 运行诊断附带 QQ 跳转检测结论", 0), Ui.gap(this, 10));
-
-        box.addView(Ui.section(this, "v2.9 新增"));
-        box.addView(Ui.osTip(this,
-                "· 空列表弹窗自动收缩，不再占满整屏留一大片空白\n"
-                + "· 隧道列表兼容更多官方返回结构，解析失败显示原始响应诊断 + 手动导入\n"
-                + "· 设备信息全部系统实时读取，架构说明不再写死机型与「64 位 ARM」\n"
-                + "· 标题右侧「联系作者」+ 下方 QQ 链接，一键跳转加好友\n"
-                + "· 弹窗按钮可两行不再截断、浅色玻璃提示条加深对比度\n"
-                + "· 运行中不再误弹过期长提示，按钮文字不再折行\n"
-                + "· 新增脱敏运行诊断与清空隧道缓存；Toast 移到顶部不再压住底部 Tab", 0),
-                Ui.gap(this, 10));
-
-        box.addView(Ui.section(this, "v2.8 新增"));
-        box.addView(Ui.osTip(this,
-                "· 一次启动多条隧道 + 显示所有隧道（官方 tunnel_names 合并配置）\n"
-                + "· 其他登录方式：粘贴令牌直登 / 文本导入 / 多账号本机档案 / 退出登录\n"
-                + "· 免责声明：只负责本地运行，仅连接官方 API 与官方节点\n"
-                + "· 通知栏修好对比度与行数截断，新增密度、事件通知、复制全部、看日志\n"
-                + "· 所有弹窗固定高度可下滑，21 套主题统一动态液态半透明玻璃\n"
-                + "· 隐藏后台：最近任务隐藏 / 通知最小化 / 锁屏隐藏 / 域名打码\n"
-                + "· 日志分享默认脱敏、可搜索，玻璃强度三档", 0), Ui.gap(this, 10));
-
-        box.addView(Ui.section(this, "历史版本"));
-        box.addView(Ui.osTip(this,
-                "v2.7 OriginOS 玻璃主题 / 通知栏启停重启 / 架构四层说明\n"
-                + "v2.6 22 处液态玻璃弹窗 / 4 套玻璃动态 / 权限与签到优化\n"
-                + "v2.5 签到中心 / 设备适配度 / 一键权限 / 20 套主题\n"
-                + "v2.4 通知栏 15 字段多选 / 折叠行四口径\n"
-                + "v2.3 协议与地址解析修正 / 10 套主题 / 连接诊断\n"
-                + "v2.1 不再传 --strict-config（真机内核不认这个 flag）", 2), Ui.gap(this, 10));
-
-        addProjectRows(box);
-
-        box.addView(Ui.section(this, "安全与声明"));
-        box.addView(Ui.osRow(this, "本地数据",
-                "令牌 / 配置 / 日志 / 隧道列表 / 签到记录只存本机，卸载即清除", "", true), Ui.match());
-        box.addView(Ui.osRow(this, "外部连接",
-                "仅官方 v2 API、官方 OAuth、官方 frp 节点；无广告 / 统计 / 推送 SDK", "", true), Ui.match());
-        box.addView(Ui.osRow(this, "公网风险",
-                "隧道等于把本机端口开放到公网，只映射必要服务并设强密码", "", false), Ui.match());
-        TextView ver = new TextView(this);
-        ver.setText("\n版本 3.3.0 · 包名 net.lyu323.chmlfrp\n"
-                + "内核来自 ChmlFrp 官方客户端与 fatedier/frp（Apache-2.0）");
-        ver.setTextSize(10);
-        ver.setTextColor(Ui.MUTED);
-        box.addView(ver);
-        bindVersionLongClick(ver);
-        TextView verTip = new TextView(this);
-        verTip.setText("长按版本号可复制构建信息（版本 / 包名 / 仓库）");
-        verTip.setTextSize(10);
-        verTip.setTextColor(Ui.MUTED);
-        box.addView(verTip);
-
+        // v4.3.7：使用流程 / 当前版本新增 / 历史更新 / v3.0.1 修复 等
+        // 共 ~126 行散乱说明全部收进 AppDocs 文档详情页；这里保留原来的
+        // 「免责声明 / 域名清单」快捷按钮，功能按钮仍在设置页。
         new GlassDialog.Builder(this)
-                .setTitle("使用帮助 / 关于")
-                .setSubtitle("分段卡片 · 可下滑查看全部内容")
-                .setView(box)
-                .setPositiveButton("知道了", null)
+                .setTitle("关于与文档")
+                .setMessage("全部使用说明、功能一览、更新记录、版本与源码、免责与常见问题"
+                        + "已整理到「📖 文档详情」。设置页第一行可直接打开。")
+                .setPositiveButton("📖 打开文档详情", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { AppDocs.show(MainActivity.this); }
+                })
                 .setNeutralButton("免责声明", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) {
-                        fullDisclaimer();
-                    }
+                    @Override public void onClick(DialogInterface d, int w) { fullDisclaimer(); }
                 })
                 .setNegativeButton("域名清单", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) {
-                        hostsDialog();
-                    }
+                    @Override public void onClick(DialogInterface d, int w) { hostsDialog(); }
                 }).show();
     }
 
-    /** 本版本实际访问的域名，便于核对「只连官方」。 */
     private void hostsDialog() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
