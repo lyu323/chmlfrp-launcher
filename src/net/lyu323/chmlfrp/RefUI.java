@@ -1,0 +1,1006 @@
+package net.lyu323.chmlfrp;
+
+import android.app.Activity;
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.text.SpannableString;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * v6.0.0：对齐参考图的系统原生五页界面。
+ * 纯代码绘制，不依赖任何 XML 布局、不引用任何特效/主题/皮肤类。
+ * 五个页面：隧道管理 / 节点监控 / 运行日志 / 用户中心 / 设置。
+ */
+public final class RefUI {
+
+    // ===== 色板：完全按参考图取色 =====
+    static final int BG      = 0xFFF2F4F8;   // 浅灰底
+    static final int CARD    = 0xFFFFFFFF;   // 纯白卡
+    static final int TEXT     = 0xFF1B1E24;   // 近黑主文字
+    static final int SUB      = 0xFF6C7480;   // 中灰次要文字
+    static final int BLUE     = 0xFF2F6BED;   // 主蓝
+    static final int BLUE_DK  = 0xFF2559C9;
+    static final int SOFT     = 0xFFDCE7FB;   // 选中胶囊 / 启动按钮
+    static final int SOFT2    = 0xFFE9EFFB;   // INFO 徽章 / 浅蓝条
+    static final int GREY     = 0xFFEFF1F5;   // 搜索框 / 图标底
+    static final int LINE     = 0xFFE9ECF1;   // 分割线
+    static final int GREEN    = 0xFF8ED3AC;   // 负载进度条
+    static final int SW_OFF   = 0xFFDDE1E8;   // 开关关态轨道
+
+    static int dp(Context c, float v) {
+        return (int) (v * c.getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    // ===== 数据模型（Activity 填好，UI 只负责画） =====
+    public static final class Tunnel {
+        public String id = "", name = "", type = "HTTP", node = "", domain = "", status = "离线";
+        public String engine = "";   // 统一壳用来区分 ChmlFrp / Cpolar
+        public boolean running = false;
+    }
+    public static final class Node {
+        public String id = "", name = "", status = "在线", proto = "TCP / UDP";
+        public String uptime = "", traffic = "";
+        public int tunnels = 0, conns = 0, load = 0;
+    }
+    public static final class LogItem {
+        public String title = "", time = "", tag = "INFO", body = "";
+    }
+    public static final class Account {
+        public String name = "", mail = "", uid = "", real = "", group = "";
+        public String tunnel = "", left = "", bandwidth = "", reg = "";
+        public boolean signed = false;
+    }
+    public static final class Data {
+        public final List<Tunnel> tunnels = new ArrayList<Tunnel>();
+        public final List<Node> nodes = new ArrayList<Node>();
+        public final List<LogItem> logs = new ArrayList<LogItem>();
+        public final Account account = new Account();
+        public boolean[] sw = new boolean[]{true, false, false, false, false};
+        public boolean autoUpdate = false;
+        public boolean brief = true;
+        public boolean onlyOnline = false, notOverload = false;
+        public int onlineNodes = 40, totalNodes = 42, onlineUsers = 1769, onlineTunnels = 1698;
+        public String inTraffic = "20.10 GB", outTraffic = "56.41 GB";
+        public long[] daily = new long[7];
+        public String[] dates = new String[7];
+        public String kernel = "已安装 (内置核心)";
+        public String engine = "";
+    }
+
+    /** UI 上的动作全部回调给 Activity，RefUI 不碰业务逻辑。 */
+    public interface Actions {
+        void onStart(int idx);
+        void onMore(int idx);
+        void onRefresh();
+        void onSwitch(int which, boolean on);
+        void onSign();
+        void onAdd();
+        void onScan();
+        void onShield();
+        void onCopyLog();
+        void onBrief(boolean brief);
+        void onFilter(boolean onlyOnline, boolean notOverload);
+        void onBattery();
+        void onSearch(String q, int page);
+    }
+
+    private final Activity a;
+    private final Data d;
+    private final Actions act;
+    private final LinearLayout root;
+    private final TextView title;
+    private final LinearLayout topActions;
+    private final FrameLayout pagesHost;
+    private final ScrollView[] scrolls = new ScrollView[5];
+    private final LinearLayout[] bodies = new LinearLayout[5];
+    private final LinearLayout[] tabs = new LinearLayout[5];
+    private final TextView[] tabIcons = new TextView[5];
+    private final TextView[] tabLabels = new TextView[5];
+    private final String[] queries = new String[5];
+    private final boolean[] focusing = new boolean[5];
+    private boolean suppress = false;
+    private int page = 0;
+
+    private static final String[] TITLES = {"隧道管理", "节点监控", "运行日志", "用户中心", "设置"};
+    private static final String[] LABELS = {"隧道", "节点", "日志", "我的", "设置"};
+    private static final String[] ICONS  = {"▦", "⌁", "▤", "◍", "⚙"};
+
+    public RefUI(Activity activity, Data data, Actions actions) {
+        a = activity; d = data; act = actions;
+        a.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(BG));
+
+        root = new LinearLayout(a);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(BG);
+
+        // ---- 顶栏 ----
+        LinearLayout top = new LinearLayout(a);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setPadding(dp(a, 20), dp(a, 18), dp(a, 16), dp(a, 10));
+        title = tv(TITLES[0], 26, TEXT, true);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        top.addView(title, tlp);
+        topActions = new LinearLayout(a);
+        topActions.setOrientation(LinearLayout.HORIZONTAL);
+        topActions.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(topActions);
+        root.addView(top);
+
+        // ---- 五个页面 ----
+        pagesHost = new FrameLayout(a);
+        for (int i = 0; i < 5; i++) {
+            ScrollView s = new ScrollView(a);
+            s.setFillViewport(true);
+            s.setVerticalScrollBarEnabled(false);
+            s.setHorizontalScrollBarEnabled(false);
+            LinearLayout b = new LinearLayout(a);
+            b.setOrientation(LinearLayout.VERTICAL);
+            b.setPadding(dp(a, 16), dp(a, 6), dp(a, 16), dp(a, 18));
+            s.addView(b, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            pagesHost.addView(s, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+            scrolls[i] = s; bodies[i] = b;
+        }
+        root.addView(pagesHost, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // ---- 底部胶囊 Dock ----
+        root.addView(buildDock());
+
+        switchTo(0);
+    }
+
+    public View root() { return root; }
+
+    public int page() { return page; }
+
+    public void switchTo(int p) {
+        page = p;
+        title.setText(TITLES[p]);
+        buildTopActions();
+        for (int i = 0; i < 5; i++) {
+            scrolls[i].setVisibility(i == p ? View.VISIBLE : View.GONE);
+            boolean on = i == p;
+            tabs[i].setBackground(on ? round(SOFT, 16) : null);
+            tabIcons[i].setTextColor(on ? BLUE : 0xFF4B515B);
+            tabLabels[i].setTextColor(on ? BLUE : 0xFF4B515B);
+            tabLabels[i].setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
+        }
+        refresh();
+    }
+
+    /** 数据变化后重画当前页（切换页也会调）。 */
+    public void refresh() {
+        LinearLayout b = bodies[page];
+        b.removeAllViews();
+        switch (page) {
+            case 0: buildTunnels(b); break;
+            case 1: buildNodes(b); break;
+            case 2: buildLogs(b); break;
+            case 3: buildAccount(b); break;
+            default: buildSettings(b); break;
+        }
+        restoreSearch(b);
+        scrolls[page].scrollTo(0, 0);
+    }
+
+    /** 重画后把搜索词和焦点还回去，避免打字时键盘收起、文字被清空。 */
+    private void restoreSearch(LinearLayout b) {
+        String q = queries[page];
+        if (q == null || q.length() == 0) return;
+        EditText e = findEdit(b);
+        if (e == null) return;
+        suppress = true;
+        e.setText(q);
+        e.setSelection(q.length());
+        suppress = false;
+        if (focusing[page]) e.requestFocus();
+    }
+
+    private EditText findEdit(View v) {
+        if (v instanceof EditText) return (EditText) v;
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                EditText r = findEdit(g.getChildAt(i));
+                if (r != null) return r;
+            }
+        }
+        return null;
+    }
+
+    // =================================================================
+    // 顶栏动作
+    // =================================================================
+    private void buildTopActions() {
+        topActions.removeAllViews();
+        if (page == 0) {
+            addAct("＋", new View.OnClickListener() { public void onClick(View v) { act.onAdd(); } });
+            addAct("⛶", new View.OnClickListener() { public void onClick(View v) { act.onScan(); } });
+            addAct("⛨", new View.OnClickListener() { public void onClick(View v) { act.onShield(); } });
+        } else if (page == 2) {
+            addAct("▣", new View.OnClickListener() { public void onClick(View v) { act.onRefresh(); } });
+            addAct("⧉", new View.OnClickListener() { public void onClick(View v) { act.onCopyLog(); } });
+        }
+        if (page != 4) {
+            addAct("⟳", new View.OnClickListener() { public void onClick(View v) { act.onRefresh(); } });
+        }
+    }
+
+    private void addAct(String glyph, View.OnClickListener l) {
+        TextView t = new TextView(a);
+        t.setText(glyph);
+        t.setTextSize(21);
+        t.setTextColor(TEXT);
+        t.setGravity(Gravity.CENTER);
+        t.setMinWidth(dp(a, 34));
+        t.setPadding(dp(a, 5), 0, dp(a, 5), 0);
+        t.setOnClickListener(l);
+        topActions.addView(t);
+    }
+
+    // =================================================================
+    // 页 0：隧道管理
+    // =================================================================
+    private void buildTunnels(LinearLayout b) {
+        b.addView(searchBox("搜索隧道名称、域名或 ID...", 0), lp(0, 16));
+        if (d.tunnels.isEmpty()) {
+            b.addView(emptyCard("暂无隧道", "点右上角 ＋ 添加一条隧道"), lp(0, 12));
+            return;
+        }
+        for (int i = 0; i < d.tunnels.size(); i++) {
+            b.addView(tunnelCard(d.tunnels.get(i), i), lp(0, 12));
+        }
+    }
+
+    private View tunnelCard(final Tunnel t, final int idx) {
+        LinearLayout c = card();
+        c.setPadding(dp(a, 16), dp(a, 16), dp(a, 16), dp(a, 14));
+
+        LinearLayout head = new LinearLayout(a);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        // 左侧灰方块 + 地球
+        TextView globe = new TextView(a);
+        globe.setText("◍");
+        globe.setTextSize(22);
+        globe.setTextColor(0xFF5B6472);
+        globe.setGravity(Gravity.CENTER);
+        globe.setBackground(round(GREY, 12));
+        head.addView(globe, new LinearLayout.LayoutParams(dp(a, 48), dp(a, 48)));
+
+        LinearLayout tx = new LinearLayout(a);
+        tx.setOrientation(LinearLayout.VERTICAL);
+        tx.setPadding(dp(a, 14), 0, 0, 0);
+        TextView id = tv("#" + t.id + "  " + t.name, 19, TEXT, true);
+        // 编号用蓝色（Spannable）
+        SpannableString ss = new SpannableString("#" + t.id + "  " + t.name);
+        ss.setSpan(new android.text.style.ForegroundColorSpan(BLUE), 0,
+                ("#" + t.id).length(), SpannableString.SPAN_EXCLUSIVE_EXCLUSIVE);
+        id.setText(ss);
+        tx.addView(id);
+        TextView sub = tv(t.type + " · " + t.status, 15, BLUE, false);
+        sub.setPadding(0, dp(a, 3), 0, 0);
+        tx.addView(sub);
+        head.addView(tx, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        c.addView(head);
+
+        TextView node = tv("节点：" + t.node + "  ①", 16, TEXT, false);
+        node.setPadding(0, dp(a, 16), 0, 0);
+        c.addView(node);
+
+        if (t.domain.length() > 0) {
+            TextView link = tv("⧉  " + t.domain, 16, 0xFF3A4A66, false);
+            link.setPaintFlags(link.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
+            link.setPadding(0, dp(a, 8), 0, 0);
+            c.addView(link);
+        }
+
+        // 底部：启动按钮 + 三点
+        LinearLayout bottom = new LinearLayout(a);
+        bottom.setOrientation(LinearLayout.HORIZONTAL);
+        bottom.setGravity(Gravity.CENTER_VERTICAL);
+        bottom.setPadding(0, dp(a, 16), 0, 0);
+        TextView go = tv("▶   " + (t.running ? "停止" : "启动"), 17, 0xFF2559C9, true);
+        go.setBackground(round(SOFT, 12));
+        go.setPadding(dp(a, 22), dp(a, 11), dp(a, 22), dp(a, 11));
+        go.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { act.onStart(idx); }
+        });
+        bottom.addView(go);
+        View fill = new View(a);
+        bottom.addView(fill, new LinearLayout.LayoutParams(0, 1, 1f));
+        TextView more = tv("⋮", 22, 0xFF4B515B, false);
+        more.setPadding(dp(a, 16), dp(a, 6), dp(a, 4), dp(a, 6));
+        more.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { act.onMore(idx); }
+        });
+        bottom.addView(more);
+        c.addView(bottom);
+        return c;
+    }
+
+    // =================================================================
+    // 页 1：节点监控
+    // =================================================================
+    private void buildNodes(LinearLayout b) {
+        // 上面 2x2 + 左侧大卡：用两层横向布局精确还原
+        LinearLayout grid = new LinearLayout(a);
+        grid.setOrientation(LinearLayout.HORIZONTAL);
+        grid.setGravity(Gravity.TOP);
+
+        LinearLayout left = statBig();
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        grid.addView(left, llp);
+
+        LinearLayout right = new LinearLayout(a);
+        right.setOrientation(LinearLayout.VERTICAL);
+        right.setPadding(dp(a, 10), 0, 0, 0);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        right.addView(statSmall("在线用户", String.valueOf(d.onlineUsers), "♧"), lp(0, 0));
+        right.addView(statSmall("在线隧道", String.valueOf(d.onlineTunnels), "▦"), lp(0, 10));
+        grid.addView(right, rlp);
+        b.addView(grid, lp(0, 12));
+
+        LinearLayout row2 = new LinearLayout(a);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        LinearLayout in = statTraffic("今日入站流量", d.inTraffic, "↓");
+        LinearLayout out = statTraffic("今日出站流量", d.outTraffic, "↑");
+        row2.addView(in, half);
+        View gap = new View(a);
+        row2.addView(gap, new LinearLayout.LayoutParams(dp(a, 10), 1));
+        row2.addView(out, half);
+        b.addView(row2, lp(0, 10));
+
+        // 筛选卡
+        LinearLayout f = card();
+        f.setPadding(dp(a, 14), dp(a, 14), dp(a, 14), dp(a, 14));
+        f.addView(searchBox("搜索节点名称或 ID...", 1), lp(0, 0));
+        LinearLayout opts = new LinearLayout(a);
+        opts.setOrientation(LinearLayout.HORIZONTAL);
+        opts.setGravity(Gravity.CENTER_VERTICAL);
+        opts.setPadding(0, dp(a, 14), 0, 0);
+        opts.addView(check("仅在线", d.onlyOnline, 0));
+        opts.addView(check("未过载", d.notOverload, 1));
+        View fill = new View(a);
+        opts.addView(fill, new LinearLayout.LayoutParams(0, 1, 1f));
+        opts.addView(segment());
+        f.addView(opts);
+        b.addView(f, lp(0, 12));
+
+        TextView listTitle = tv("节点列表 (" + d.nodes.size() + ")", 16, BLUE, true);
+        listTitle.setPadding(dp(a, 2), dp(a, 16), 0, dp(a, 8));
+        b.addView(listTitle);
+
+        if (d.nodes.isEmpty()) {
+            b.addView(emptyCard("暂无节点", "下拉刷新可获取节点列表"));
+            return;
+        }
+        for (int i = 0; i < d.nodes.size(); i++) b.addView(nodeCard(d.nodes.get(i)), lp(0, 10));
+    }
+
+    private LinearLayout statBig() {
+        LinearLayout c = new LinearLayout(a);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackground(round(SOFT, 18));
+        int p = dp(a, 16);
+        c.setPadding(p, p, p, dp(a, 22));
+        TextView tick = new TextView(a);
+        tick.setText("✓");
+        tick.setTextSize(17);
+        tick.setTextColor(0xFFFFFFFF);
+        tick.setGravity(Gravity.CENTER);
+        tick.setBackground(circle(0xFF4B5B72));
+        c.addView(tick, new LinearLayout.LayoutParams(dp(a, 30), dp(a, 30)));
+        TextView lb = tv("在线节点", 15, 0xFF4B5B72, false);
+        lb.setPadding(0, dp(a, 24), 0, 0);
+        c.addView(lb);
+        TextView num = tv(d.onlineNodes + " / " + d.totalNodes, 30, TEXT, true);
+        num.setPadding(0, dp(a, 4), 0, 0);
+        c.addView(num);
+        return c;
+    }
+
+    private LinearLayout statSmall(String label, String value, String icon) {
+        LinearLayout c = new LinearLayout(a);
+        c.setOrientation(LinearLayout.HORIZONTAL);
+        c.setGravity(Gravity.CENTER_VERTICAL);
+        c.setBackground(round(CARD, 16));
+        c.setPadding(dp(a, 14), dp(a, 14), dp(a, 14), dp(a, 14));
+        LinearLayout tx = new LinearLayout(a);
+        tx.setOrientation(LinearLayout.VERTICAL);
+        TextView l = tv(label, 13, SUB, false);
+        tx.addView(l);
+        TextView v = tv(value, 22, TEXT, true);
+        v.setPadding(0, dp(a, 3), 0, 0);
+        tx.addView(v);
+        c.addView(tx, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView ic = tv(icon, 20, 0xFF4B5B72, false);
+        c.addView(ic);
+        return c;
+    }
+
+    private LinearLayout statTraffic(String label, String value, String arrow) {
+        LinearLayout c = new LinearLayout(a);
+        c.setOrientation(LinearLayout.HORIZONTAL);
+        c.setGravity(Gravity.CENTER_VERTICAL);
+        c.setBackground(round(CARD, 16));
+        c.setPadding(dp(a, 14), dp(a, 16), dp(a, 14), dp(a, 16));
+        TextView ar = tv(arrow, 20, 0xFF4B5B72, false);
+        c.addView(ar);
+        LinearLayout tx = new LinearLayout(a);
+        tx.setOrientation(LinearLayout.VERTICAL);
+        tx.setPadding(dp(a, 12), 0, 0, 0);
+        tx.addView(tv(label, 14, SUB, false));
+        TextView v = tv(value, 21, TEXT, true);
+        v.setPadding(0, dp(a, 4), 0, 0);
+        tx.addView(v);
+        c.addView(tx);
+        return c;
+    }
+
+    private View check(String label, final boolean on, final int which) {
+        LinearLayout r = new LinearLayout(a);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(0, 0, dp(a, 14), 0);
+        final TextView box = new TextView(a);
+        box.setText(on ? "✓" : "");
+        box.setTextSize(13);
+        box.setTextColor(0xFFFFFFFF);
+        box.setGravity(Gravity.CENTER);
+        box.setBackground(on ? roundStroke(BLUE, BLUE, 1, 4) : roundStroke(CARD, 0xFFBFC6D0, 2, 4));
+        r.addView(box, new LinearLayout.LayoutParams(dp(a, 20), dp(a, 20)));
+        TextView t = tv(label, 15, TEXT, false);
+        t.setPadding(dp(a, 8), 0, 0, 0);
+        r.addView(t);
+        r.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (which == 0) d.onlyOnline = !on; else d.notOverload = !on;
+                act.onFilter(d.onlyOnline, d.notOverload);
+                refresh();
+            }
+        });
+        return r;
+    }
+
+    private View segment() {
+        LinearLayout s = new LinearLayout(a);
+        s.setOrientation(LinearLayout.HORIZONTAL);
+        s.setBackground(roundStroke(CARD, 0xFFBFC6D0, 1, 9));
+        TextView b1 = tv("简略", 14, d.brief ? BLUE : TEXT, d.brief);
+        b1.setBackground(d.brief ? round(SOFT, 8) : null);
+        b1.setPadding(dp(a, 13), dp(a, 7), dp(a, 13), dp(a, 7));
+        TextView b2 = tv("详细", 14, !d.brief ? BLUE : TEXT, !d.brief);
+        b2.setBackground(!d.brief ? round(SOFT, 8) : null);
+        b2.setPadding(dp(a, 13), dp(a, 7), dp(a, 13), dp(a, 7));
+        final TextView f1 = b1, f2 = b2;
+        View.OnClickListener l = new View.OnClickListener() {
+            public void onClick(View v) {
+                d.brief = (v == f1);
+                act.onBrief(d.brief);
+                refresh();
+            }
+        };
+        b1.setOnClickListener(l); b2.setOnClickListener(l);
+        s.addView(b1); s.addView(b2);
+        return s;
+    }
+
+    private View nodeCard(Node n) {
+        LinearLayout c = card();
+        c.setPadding(dp(a, 16), dp(a, 16), dp(a, 16), dp(a, 16));
+        LinearLayout h = new LinearLayout(a);
+        h.setOrientation(LinearLayout.HORIZONTAL);
+        h.setGravity(Gravity.CENTER_VERTICAL);
+        SpannableString ss = new SpannableString("#" + n.id + "  " + n.name + "  ①");
+        ss.setSpan(new android.text.style.ForegroundColorSpan(BLUE), 0,
+                ("#" + n.id).length(), SpannableString.SPAN_EXCLUSIVE_EXCLUSIVE);
+        TextView t = tv("", 19, TEXT, true);
+        t.setText(ss);
+        h.addView(t, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        h.addView(tv(n.status, 15, BLUE, false));
+        c.addView(h);
+
+        TextView meta = tv("隧道 " + n.tunnels + " · 连接 " + n.conns + " · " + n.load
+                + "% 负载（部分指标）", 14, SUB, false);
+        meta.setPadding(0, dp(a, 10), 0, 0);
+        c.addView(meta);
+
+        // 进度条：左右两段按权重实现百分比
+        View bar = new View(a);
+        bar.setBackground(round(GREEN, 4));
+        float w = Math.max(6f, Math.min(100f, n.load));
+        LinearLayout wrap = new LinearLayout(a);
+        wrap.setOrientation(LinearLayout.HORIZONTAL);
+        wrap.setBackground(round(0xFFEFF3EF, 4));
+        wrap.addView(bar, new LinearLayout.LayoutParams(0, dp(a, 5), w));
+        View rest = new View(a);
+        wrap.addView(rest, new LinearLayout.LayoutParams(0, dp(a, 5), 100f - w));
+        c.addView(wrap, lp(0, 10));
+
+        View div = new View(a);
+        div.setBackgroundColor(LINE);
+        c.addView(div, lp(0, 14));
+        c.addView(kvRow("支持协议", n.proto), lp(0, 12));
+        c.addView(kvRow("运行时长", n.uptime), lp(0, 8));
+        c.addView(kvRow("今日流量", n.traffic), lp(0, 8));
+        return c;
+    }
+
+    private View kvRow(String k, String v) {
+        LinearLayout r = new LinearLayout(a);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.addView(tv(k, 15, SUB, false), new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        r.addView(tv(v, 16, TEXT, false));
+        return r;
+    }
+
+    // =================================================================
+    // 页 2：运行日志
+    // =================================================================
+    private void buildLogs(LinearLayout b) {
+        if (d.logs.isEmpty()) {
+            b.addView(emptyCard("暂无日志", "启动隧道后这里会显示运行日志"), lp(0, 10));
+            return;
+        }
+        for (int i = 0; i < d.logs.size(); i++) {
+            LogItem it = d.logs.get(i);
+            LinearLayout c = card();
+            c.setPadding(dp(a, 16), dp(a, 14), dp(a, 16), dp(a, 16));
+            LinearLayout h = new LinearLayout(a);
+            h.setOrientation(LinearLayout.HORIZONTAL);
+            h.setGravity(Gravity.CENTER_VERTICAL);
+            h.addView(tv(it.title, 17, TEXT, true));
+            TextView time = tv(it.time, 15, SUB, false);
+            time.setPadding(dp(a, 10), 0, 0, 0);
+            h.addView(time);
+            h.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1f));
+            TextView tag = tv(it.tag, 13, BLUE, true);
+            tag.setBackground(round(SOFT2, 8));
+            tag.setPadding(dp(a, 11), dp(a, 5), dp(a, 11), dp(a, 5));
+            h.addView(tag);
+            c.addView(h);
+            TextView body = tv(it.body, 16, TEXT, false);
+            body.setPadding(0, dp(a, 12), 0, 0);
+            c.addView(body);
+            b.addView(c, lp(0, 10));
+        }
+    }
+
+    // =================================================================
+    // 页 3：用户中心
+    // =================================================================
+    private void buildAccount(LinearLayout b) {
+        LinearLayout c = new LinearLayout(a);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackground(round(SOFT, 18));
+        c.setPadding(dp(a, 18), dp(a, 18), dp(a, 18), dp(a, 20));
+
+        LinearLayout h = new LinearLayout(a);
+        h.setOrientation(LinearLayout.HORIZONTAL);
+        h.setGravity(Gravity.CENTER_VERTICAL);
+        TextView av = new TextView(a);
+        av.setText("☺");
+        av.setTextSize(26);
+        av.setTextColor(0xFFFFFFFF);
+        av.setGravity(Gravity.CENTER);
+        av.setBackground(circle(0xFF8FA8DC));
+        h.addView(av, new LinearLayout.LayoutParams(dp(a, 62), dp(a, 62)));
+        LinearLayout tx = new LinearLayout(a);
+        tx.setOrientation(LinearLayout.VERTICAL);
+        tx.setPadding(dp(a, 14), 0, 0, 0);
+        tx.addView(tv(d.account.name, 23, TEXT, true));
+        TextView mail = tv(d.account.mail, 15, SUB, false);
+        mail.setSingleLine(true);
+        mail.setEllipsize(TextUtils.TruncateAt.END);
+        tx.addView(mail);
+        h.addView(tx, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        final TextView sign = tv(d.account.signed ? "已签到" : "签到", 15,
+                d.account.signed ? 0xFF8A93A0 : BLUE, true);
+        sign.setBackground(d.account.signed ? round(0xFFD3DAE8, 10) : round(CARD, 10));
+        sign.setPadding(dp(a, 16), dp(a, 9), dp(a, 16), dp(a, 9));
+        sign.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { act.onSign(); }
+        });
+        h.addView(sign);
+        c.addView(h);
+
+        String[][] rows = {
+            {"用户名", d.account.name, "用户 ID", d.account.uid},
+            {"实名认证", d.account.real, "用户组", d.account.group},
+            {"隧道数量", d.account.tunnel, "剩余流量", d.account.left},
+            {"享有带宽 (上/下)", d.account.bandwidth, "注册时间", d.account.reg},
+        };
+        for (int i = 0; i < rows.length; i++) {
+            LinearLayout r = new LinearLayout(a);
+            r.setOrientation(LinearLayout.HORIZONTAL);
+            r.setPadding(0, dp(a, 18), 0, 0);
+            r.addView(infoCell(rows[i][0], rows[i][1]),
+                    new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            r.addView(infoCell(rows[i][2], rows[i][3]),
+                    new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            c.addView(r);
+        }
+        b.addView(c, lp(0, 10));
+
+        TextView sec = tv("流量统计", 16, BLUE, true);
+        sec.setPadding(dp(a, 2), dp(a, 20), 0, dp(a, 10));
+        b.addView(sec);
+
+        LinearLayout t = card();
+        t.setPadding(dp(a, 18), dp(a, 18), dp(a, 18), dp(a, 18));
+        LinearLayout th = new LinearLayout(a);
+        th.setOrientation(LinearLayout.HORIZONTAL);
+        th.setGravity(Gravity.CENTER_VERTICAL);
+        th.addView(tv("每日用量趋势", 18, TEXT, true), new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        th.addView(tv("最近 7 天  ▾", 16, TEXT, false));
+        t.addView(th);
+        long sum = 0;
+        for (long x : d.daily) sum += x;
+        TextView total = tv("近 7 天累计：" + fmtBytes(sum), 15, SUB, false);
+        total.setPadding(0, dp(a, 20), 0, dp(a, 8));
+        t.addView(total);
+        long max = 1;
+        for (long x : d.daily) max = Math.max(max, x);
+        for (int i = 0; i < 7; i++) {
+            LinearLayout r = new LinearLayout(a);
+            r.setOrientation(LinearLayout.HORIZONTAL);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            r.setPadding(0, dp(a, 9), 0, 0);
+            TextView dt = tv(d.dates[i], 15, TEXT, false);
+            r.addView(dt, new LinearLayout.LayoutParams(dp(a, 110),
+                    LinearLayout.LayoutParams.WRAP_CONTENT));
+            LinearLayout barWrap = new LinearLayout(a);
+            barWrap.setOrientation(LinearLayout.HORIZONTAL);
+            float w = d.daily[i] == 0 ? 100f : Math.max(8f, d.daily[i] * 100f / max);
+            View bar = new View(a);
+            bar.setBackground(round(SOFT2, 6));
+            barWrap.addView(bar, new LinearLayout.LayoutParams(0, dp(a, 9), w));
+            View rest = new View(a);
+            barWrap.addView(rest, new LinearLayout.LayoutParams(0, 1, 100f - w));
+            r.addView(barWrap, new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            TextView val = tv(fmtBytes(d.daily[i]), 15, TEXT, false);
+            val.setGravity(Gravity.RIGHT);
+            r.addView(val, new LinearLayout.LayoutParams(dp(a, 62),
+                    LinearLayout.LayoutParams.WRAP_CONTENT));
+            t.addView(r);
+        }
+        b.addView(t, lp(0, 10));
+    }
+
+    private View infoCell(String k, String v) {
+        LinearLayout c = new LinearLayout(a);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.addView(tv(k, 14, SUB, false));
+        TextView val = tv(v, 18, TEXT, true);
+        val.setPadding(0, dp(a, 4), 0, 0);
+        c.addView(val);
+        return c;
+    }
+
+    // =================================================================
+    // 页 4：设置
+    // =================================================================
+    private void buildSettings(LinearLayout b) {
+        b.addView(section("守护进程与保活"), lp(0, 8));
+        String[][] opts = {
+            {"▶", "自动启动守护进程", "应用启动时自动拉起本机守护进程（默认开启）"},
+            {"⟳", "开机启动守护进程", "设备重启完成后在后台自动启动本机守护进程"},
+            {"⚡", "请求设备唤醒锁", "保持 CPU 运行，解决屏幕关闭后隧道断开的问题"},
+            {"⌁", "请求保持 Wi-Fi 启用", "保持高优先级 Wi-Fi 连接，解决切换后台后隧道断开的问题"},
+        };
+        LinearLayout c = card();
+        c.setPadding(0, 0, 0, 0);
+        for (int i = 0; i < opts.length; i++) {
+            final int idx = i;
+            c.addView(settingRow(opts[i][0], opts[i][1], opts[i][2], d.sw[i],
+                    new View.OnClickListener() {
+                        public void onClick(View v) {
+                            d.sw[idx] = !d.sw[idx];
+                            act.onSwitch(idx, d.sw[idx]);
+                            refresh();
+                        }
+                    }));
+            if (i != opts.length - 1) c.addView(divider());
+        }
+        // 电池优化白名单（右侧蓝字「放行」）
+        LinearLayout bat = new LinearLayout(a);
+        bat.setOrientation(LinearLayout.HORIZONTAL);
+        bat.setGravity(Gravity.CENTER_VERTICAL);
+        bat.setPadding(dp(a, 16), dp(a, 16), dp(a, 16), dp(a, 16));
+        bat.addView(tv("▣", 20, 0xFF4B515B, false),
+                new LinearLayout.LayoutParams(dp(a, 28), LinearLayout.LayoutParams.WRAP_CONTENT));
+        LinearLayout tx = new LinearLayout(a);
+        tx.setOrientation(LinearLayout.VERTICAL);
+        tx.addView(tv("电池优化白名单", 17, TEXT, true));
+        TextView s = tv("建议忽略电池优化以防断线", 14, SUB, false);
+        s.setPadding(0, dp(a, 4), 0, 0);
+        tx.addView(s);
+        bat.addView(tx, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView go = tv("放行", 16, BLUE, true);
+        go.setPadding(dp(a, 10), dp(a, 6), 0, dp(a, 6));
+        go.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { act.onBattery(); }
+        });
+        bat.addView(go);
+        bat.setBackground(round(CARD, 0));
+        c.addView(bat);
+        b.addView(c, lp(0, 10));
+
+        b.addView(section("frpc 核心管理"), lp(0, 22));
+        LinearLayout k = card();
+        k.setPadding(dp(a, 16), dp(a, 18), dp(a, 16), dp(a, 18));
+        k.addView(tv("安装状态：" + d.kernel, 18, TEXT, true));
+        LinearLayout au = new LinearLayout(a);
+        au.setOrientation(LinearLayout.HORIZONTAL);
+        au.setGravity(Gravity.CENTER_VERTICAL);
+        au.setPadding(0, dp(a, 18), 0, 0);
+        au.addView(tv("自动更新 frpc", 17, TEXT, true), new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        SwitchView sw = new SwitchView(a, d.autoUpdate);
+        sw.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                d.autoUpdate = !d.autoUpdate;
+                act.onSwitch(5, d.autoUpdate);
+                refresh();
+            }
+        });
+        au.addView(sw);
+        k.addView(au);
+        b.addView(k, lp(0, 10));
+
+        if (d.engine.length() > 0) {
+            TextView eng = tv(d.engine, 13, SUB, false);
+            eng.setGravity(Gravity.CENTER);
+            eng.setPadding(0, dp(a, 22), 0, 0);
+            b.addView(eng);
+        }
+    }
+
+    private View settingRow(String icon, String label, String sub, boolean on,
+                            View.OnClickListener l) {
+        LinearLayout r = new LinearLayout(a);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(dp(a, 16), dp(a, 16), dp(a, 16), dp(a, 16));
+        TextView ic = tv(icon, 20, 0xFF4B515B, false);
+        r.addView(ic, new LinearLayout.LayoutParams(dp(a, 30),
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        LinearLayout tx = new LinearLayout(a);
+        tx.setOrientation(LinearLayout.VERTICAL);
+        tx.setPadding(dp(a, 6), 0, dp(a, 10), 0);
+        tx.addView(tv(label, 17, TEXT, true));
+        TextView s = tv(sub, 14, SUB, false);
+        s.setPadding(0, dp(a, 5), 0, 0);
+        s.setLineSpacing(dp(a, 2), 1f);
+        tx.addView(s);
+        r.addView(tx, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        SwitchView sw = new SwitchView(a, on);
+        sw.setOnClickListener(l);
+        r.addView(sw);
+        return r;
+    }
+
+    // =================================================================
+    // 通用控件
+    // =================================================================
+    private LinearLayout card() {
+        LinearLayout l = new LinearLayout(a);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setBackground(round(CARD, 18));
+        int p = dp(a, 16);
+        l.setPadding(p, p, p, p);
+        return l;
+    }
+
+    private View searchBox(final String hint, final int p) {
+        LinearLayout s = new LinearLayout(a);
+        s.setOrientation(LinearLayout.HORIZONTAL);
+        s.setGravity(Gravity.CENTER_VERTICAL);
+        s.setBackground(round(GREY, 14));
+        s.setPadding(dp(a, 14), dp(a, 12), dp(a, 14), dp(a, 12));
+        TextView ic = tv("⌕", 20, 0xFF6C7480, false);
+        s.addView(ic);
+        final EditText e = new EditText(a);
+        e.setHint(hint);
+        e.setTextSize(16);
+        e.setTextColor(TEXT);
+        e.setHintTextColor(0xFF8A93A0);
+        e.setBackground(null);
+        e.setSingleLine(true);
+        e.setPadding(dp(a, 10), 0, 0, 0);
+        e.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int st, int c, int af) {}
+            public void onTextChanged(CharSequence s, int st, int b, int c) {
+                if (suppress) return;
+                queries[p] = s.toString();
+                act.onSearch(s.toString(), p);
+            }
+            public void afterTextChanged(android.text.Editable s) {}
+        });
+        e.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+            public void onFocusChange(View v, boolean hasFocus) { focusing[p] = hasFocus; }
+        });
+        s.addView(e, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        return s;
+    }
+
+    private View emptyCard(String t, String sub) {
+        LinearLayout c = card();
+        c.setPadding(dp(a, 18), dp(a, 26), dp(a, 18), dp(a, 26));
+        c.setGravity(Gravity.CENTER_HORIZONTAL);
+        TextView a1 = tv(t, 17, TEXT, true);
+        a1.setGravity(Gravity.CENTER);
+        c.addView(a1);
+        TextView a2 = tv(sub, 14, SUB, false);
+        a2.setGravity(Gravity.CENTER);
+        a2.setPadding(0, dp(a, 8), 0, 0);
+        c.addView(a2);
+        return c;
+    }
+
+    private View section(String s) {
+        TextView t = tv(s, 16, BLUE, true);
+        t.setPadding(dp(a, 2), dp(a, 6), 0, dp(a, 8));
+        return t;
+    }
+
+    private View divider() {
+        View v = new View(a);
+        v.setBackgroundColor(LINE);
+        return v;
+    }
+
+    private LinearLayout.LayoutParams lp(int top, int extra) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        p.topMargin = dp(a, top + extra);
+        return p;
+    }
+
+    private TextView tv(String s, int size, int color, boolean bold) {
+        TextView t = new TextView(a);
+        t.setText(s);
+        t.setTextSize(size);
+        t.setTextColor(color);
+        if (bold) t.setTypeface(null, Typeface.BOLD);
+        t.setLineSpacing(dp(a, 2), 1f);
+        return t;
+    }
+
+    private GradientDrawable round(int fill, int r) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(fill);
+        g.setCornerRadius(dp(a, r));
+        return g;
+    }
+    private GradientDrawable roundStroke(int fill, int stroke, int w, int r) {
+        GradientDrawable g = round(fill, r);
+        g.setStroke(Math.max(1, dp(a, w)), stroke);
+        return g;
+    }
+    private GradientDrawable circle(int fill) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(fill);
+        g.setShape(GradientDrawable.OVAL);
+        return g;
+    }
+
+    private static String fmtBytes(long b) {
+        if (b <= 0) return "0 B";
+        if (b < 1024) return b + " B";
+        if (b < 1048576) return String.format(Locale.CHINA, "%.2f KB", b / 1024.0);
+        if (b < 1073741824L) return String.format(Locale.CHINA, "%.2f MB", b / 1048576.0);
+        return String.format(Locale.CHINA, "%.2f GB", b / 1073741824.0);
+    }
+
+    /** 参考图里的圆角轨道开关（自绘，蓝色/灰色，白色圆钮）。 */
+    private static final class SwitchView extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private boolean on;
+        private final int w, h;
+        SwitchView(Context c, boolean on) {
+            super(c);
+            this.on = on;
+            w = dp(c, 50); h = dp(c, 30);
+            setLayoutParams(new LinearLayout.LayoutParams(w, h));
+        }
+        @Override protected void onDraw(Canvas cv) {
+            super.onDraw(cv);
+            float r = h / 2f;
+            p.setColor(on ? BLUE : SW_OFF);
+            cv.drawRoundRect(new RectF(0, 0, w, h), r, r, p);
+            p.setColor(0xFFFFFFFF);
+            float cx = on ? w - r : r;
+            cv.drawCircle(cx, r, r - dp(getContext(), 2.5f), p);
+        }
+    }
+
+    // =================================================================
+    // 底部胶囊 Dock：5 个 Tab
+    // =================================================================
+    private View buildDock() {
+        LinearLayout outer = new LinearLayout(a);
+        outer.setOrientation(LinearLayout.VERTICAL);
+        outer.setPadding(dp(a, 16), dp(a, 8), dp(a, 16), dp(a, 10));
+        LinearLayout dock = new LinearLayout(a);
+        dock.setOrientation(LinearLayout.HORIZONTAL);
+        dock.setGravity(Gravity.CENTER_VERTICAL);
+        dock.setBackground(round(CARD, 28));
+        dock.setPadding(dp(a, 8), dp(a, 8), dp(a, 8), dp(a, 8));
+        for (int i = 0; i < 5; i++) {
+            final int idx = i;
+            LinearLayout t = new LinearLayout(a);
+            t.setOrientation(LinearLayout.VERTICAL);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(dp(a, 4), dp(a, 8), dp(a, 4), dp(a, 8));
+            t.setClickable(true);
+            TextView ic = tv(ICONS[i], 20, 0xFF4B515B, false);
+            ic.setGravity(Gravity.CENTER);
+            TextView lb = tv(LABELS[i], 12, 0xFF4B515B, false);
+            lb.setGravity(Gravity.CENTER);
+            lb.setPadding(0, dp(a, 2), 0, 0);
+            t.addView(ic);
+            t.addView(lb);
+            t.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { switchTo(idx); }
+            });
+            dock.addView(t, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            tabs[i] = t; tabIcons[i] = ic; tabLabels[i] = lb;
+        }
+        outer.addView(dock);
+        return outer;
+    }
+
+    /** 给 Activity 用的便捷方法：生成 7 天日期。 */
+    public static String[] last7Days() {
+        SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd", Locale.CHINA);
+        String[] out = new String[7];
+        long day = 86400000L;
+        for (int i = 0; i < 7; i++) out[i] = f.format(new Date(System.currentTimeMillis() - (6 - i) * day));
+        return out;
+    }
+}
