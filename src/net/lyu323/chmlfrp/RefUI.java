@@ -102,6 +102,11 @@ public final class RefUI {
         void onFilter(boolean onlyOnline, boolean notOverload);
         void onBattery();
         void onSearch(String q, int page);
+        /** 业务层提供菜单项；返回 null / 空数组则不弹。 */
+        String[] menuFor(int page, int index);
+        void onMenu(int page, int index, int item);
+        void onNodeSelect(int index);
+        void onLogTools();
     }
 
     private final Activity a;
@@ -114,7 +119,7 @@ public final class RefUI {
     private final ScrollView[] scrolls = new ScrollView[5];
     private final LinearLayout[] bodies = new LinearLayout[5];
     private final LinearLayout[] tabs = new LinearLayout[5];
-    private final TextView[] tabIcons = new TextView[5];
+    private final IconView[] tabIcons = new IconView[5];
     private final TextView[] tabLabels = new TextView[5];
     private final String[] queries = new String[5];
     private final boolean[] focusing = new boolean[5];
@@ -123,7 +128,6 @@ public final class RefUI {
 
     private static final String[] TITLES = {"隧道管理", "节点监控", "运行日志", "用户中心", "设置"};
     private static final String[] LABELS = {"隧道", "节点", "日志", "我的", "设置"};
-    private static final String[] ICONS  = {"▦", "⌁", "▤", "◍", "⚙"};
 
     public RefUI(Activity activity, Data data, Actions actions) {
         a = activity; d = data; act = actions;
@@ -133,12 +137,19 @@ public final class RefUI {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BG);
 
-        // ---- 顶栏 ----
+        // ---- 顶栏：让开状态栏 / 灵动岛，避免标题与右上角图标被压住 ----
         LinearLayout top = new LinearLayout(a);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setPadding(dp(a, 20), dp(a, 18), dp(a, 16), dp(a, 10));
-        title = tv(TITLES[0], 26, TEXT, true);
+        int sb = 0;
+        try {
+            int rid = a.getResources().getIdentifier("status_bar_height", "dimen", "android");
+            if (rid > 0) sb = a.getResources().getDimensionPixelSize(rid);
+        } catch (Throwable ignored) {}
+        top.setPadding(dp(a, 20), dp(a, 14) + sb, dp(a, 16), dp(a, 10));
+        title = tv(TITLES[0], 25, TEXT, true);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         top.addView(title, tlp);
@@ -187,7 +198,7 @@ public final class RefUI {
             scrolls[i].setVisibility(i == p ? View.VISIBLE : View.GONE);
             boolean on = i == p;
             tabs[i].setBackground(on ? round(SOFT, 16) : null);
-            tabIcons[i].setTextColor(on ? BLUE : 0xFF4B515B);
+            tabIcons[i].setColor(on ? BLUE : 0xFF4B515B);
             tabLabels[i].setTextColor(on ? BLUE : 0xFF4B515B);
             tabLabels[i].setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
         }
@@ -240,28 +251,28 @@ public final class RefUI {
     private void buildTopActions() {
         topActions.removeAllViews();
         if (page == 0) {
-            addAct("＋", new View.OnClickListener() { public void onClick(View v) { act.onAdd(); } });
-            addAct("⛶", new View.OnClickListener() { public void onClick(View v) { act.onScan(); } });
-            addAct("⛨", new View.OnClickListener() { public void onClick(View v) { act.onShield(); } });
+            addAct(6, new View.OnClickListener() { public void onClick(View v) { act.onAdd(); } });      // ＋
+            addAct(7, new View.OnClickListener() { public void onClick(View v) { act.onScan(); } });     // 扫码框
+            addAct(8, new View.OnClickListener() { public void onClick(View v) { act.onShield(); } });   // 盾
         } else if (page == 2) {
-            addAct("▣", new View.OnClickListener() { public void onClick(View v) { act.onRefresh(); } });
-            addAct("⧉", new View.OnClickListener() { public void onClick(View v) { act.onCopyLog(); } });
+            addAct(9, new View.OnClickListener() { public void onClick(View v) { act.onLogTools(); } });  // 日志工具
+            addAct(10, new View.OnClickListener() { public void onClick(View v) { act.onCopyLog(); } });  // 复制
         }
         if (page != 4) {
-            addAct("⟳", new View.OnClickListener() { public void onClick(View v) { act.onRefresh(); } });
+            addAct(11, new View.OnClickListener() { public void onClick(View v) { act.onRefresh(); } });  // 刷新
         }
     }
 
-    private void addAct(String glyph, View.OnClickListener l) {
-        TextView t = new TextView(a);
-        t.setText(glyph);
-        t.setTextSize(21);
-        t.setTextColor(TEXT);
-        t.setGravity(Gravity.CENTER);
-        t.setMinWidth(dp(a, 34));
-        t.setPadding(dp(a, 5), 0, dp(a, 5), 0);
-        t.setOnClickListener(l);
-        topActions.addView(t);
+    private void addAct(int kind, View.OnClickListener l) {
+        IconView iv = new IconView(a, kind);
+        iv.setColor(TEXT);
+        LinearLayout box = new LinearLayout(a);
+        box.setGravity(Gravity.CENTER);
+        box.setMinimumWidth(dp(a, 40));
+        box.setPadding(dp(a, 6), dp(a, 2), dp(a, 6), dp(a, 2));
+        box.addView(iv, new LinearLayout.LayoutParams(dp(a, 23), dp(a, 23)));
+        box.setOnClickListener(l);
+        topActions.addView(box);
     }
 
     // =================================================================
@@ -285,14 +296,14 @@ public final class RefUI {
         LinearLayout head = new LinearLayout(a);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        // 左侧灰方块 + 地球
-        TextView globe = new TextView(a);
-        globe.setText("◍");
-        globe.setTextSize(22);
-        globe.setTextColor(0xFF5B6472);
-        globe.setGravity(Gravity.CENTER);
-        globe.setBackground(round(GREY, 12));
-        head.addView(globe, new LinearLayout.LayoutParams(dp(a, 48), dp(a, 48)));
+        // 左侧灰方块 + 线性地球
+        LinearLayout globeBox = new LinearLayout(a);
+        globeBox.setGravity(Gravity.CENTER);
+        globeBox.setBackground(round(GREY, 12));
+        IconView globe = new IconView(a, 12);
+        globe.setColor(0xFF5B6472);
+        globeBox.addView(globe, new LinearLayout.LayoutParams(dp(a, 26), dp(a, 26)));
+        head.addView(globeBox, new LinearLayout.LayoutParams(dp(a, 48), dp(a, 48)));
 
         LinearLayout tx = new LinearLayout(a);
         tx.setOrientation(LinearLayout.VERTICAL);
@@ -316,18 +327,22 @@ public final class RefUI {
         c.addView(node);
 
         if (t.domain.length() > 0) {
-            TextView link = tv("⧉  " + t.domain, 16, 0xFF3A4A66, false);
+            final TextView link = tv("⧉  " + t.domain, 16, 0xFF3A4A66, false);
             link.setPaintFlags(link.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
             link.setPadding(0, dp(a, 8), 0, 0);
+            link.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { act.onMenu(0, idx, -2); }
+            });
             c.addView(link);
         }
 
-        // 底部：启动按钮 + 三点
+        // 底部：启动/停止按钮 + 三点（业务菜单）
         LinearLayout bottom = new LinearLayout(a);
         bottom.setOrientation(LinearLayout.HORIZONTAL);
         bottom.setGravity(Gravity.CENTER_VERTICAL);
         bottom.setPadding(0, dp(a, 16), 0, 0);
-        TextView go = tv("▶   " + (t.running ? "停止" : "启动"), 17, 0xFF2559C9, true);
+        TextView go = tv((t.running ? "■" : "▶") + "   " + (t.running ? "停止" : "启动"),
+                17, 0xFF2559C9, true);
         go.setBackground(round(SOFT, 12));
         go.setPadding(dp(a, 22), dp(a, 11), dp(a, 22), dp(a, 11));
         go.setOnClickListener(new View.OnClickListener() {
@@ -339,11 +354,26 @@ public final class RefUI {
         TextView more = tv("⋮", 22, 0xFF4B515B, false);
         more.setPadding(dp(a, 16), dp(a, 6), dp(a, 4), dp(a, 6));
         more.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { act.onMore(idx); }
+            public void onClick(View v) { showMenu(0, idx); }
         });
         bottom.addView(more);
         c.addView(bottom);
         return c;
+    }
+
+    /** ⋮ / 节点卡 / 日志工具：菜单项由业务层提供，UI 只负责弹出。 */
+    private void showMenu(final int page, final int index) {
+        String[] items = null;
+        try { items = act.menuFor(page, index); } catch (Throwable ignored) {}
+        if (items == null || items.length == 0) return;
+        new android.app.AlertDialog.Builder(a)
+                .setItems(items, new android.content.DialogInterface.OnClickListener() {
+                    public void onClick(android.content.DialogInterface dlg, int which) {
+                        act.onMenu(page, index, which);
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     // =================================================================
@@ -365,8 +395,8 @@ public final class RefUI {
         right.setPadding(dp(a, 10), 0, 0, 0);
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        right.addView(statSmall("在线用户", String.valueOf(d.onlineUsers), "♧"), lp(0, 0));
-        right.addView(statSmall("在线隧道", String.valueOf(d.onlineTunnels), "▦"), lp(0, 10));
+        right.addView(statSmall("在线用户", String.valueOf(d.onlineUsers), 13), lp(0, 0));
+        right.addView(statSmall("在线隧道", String.valueOf(d.onlineTunnels), 0), lp(0, 10));
         grid.addView(right, rlp);
         b.addView(grid, lp(0, 12));
 
@@ -406,7 +436,14 @@ public final class RefUI {
             b.addView(emptyCard("暂无节点", "下拉刷新可获取节点列表"));
             return;
         }
-        for (int i = 0; i < d.nodes.size(); i++) b.addView(nodeCard(d.nodes.get(i)), lp(0, 10));
+        for (int i = 0; i < d.nodes.size(); i++) {
+            final int ni = i;
+            View card = nodeCard(d.nodes.get(i));
+            card.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { showMenu(1, ni); }
+            });
+            b.addView(card, lp(0, 10));
+        }
     }
 
     private LinearLayout statBig() {
@@ -431,7 +468,7 @@ public final class RefUI {
         return c;
     }
 
-    private LinearLayout statSmall(String label, String value, String icon) {
+    private LinearLayout statSmall(String label, String value, int icon) {
         LinearLayout c = new LinearLayout(a);
         c.setOrientation(LinearLayout.HORIZONTAL);
         c.setGravity(Gravity.CENTER_VERTICAL);
@@ -446,8 +483,9 @@ public final class RefUI {
         tx.addView(v);
         c.addView(tx, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        TextView ic = tv(icon, 20, 0xFF4B5B72, false);
-        c.addView(ic);
+        IconView ic = new IconView(a, icon);
+        ic.setColor(0xFF4B5B72);
+        c.addView(ic, new LinearLayout.LayoutParams(dp(a, 20), dp(a, 20)));
         return c;
     }
 
@@ -657,6 +695,9 @@ public final class RefUI {
                     new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
             c.addView(r);
         }
+        c.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { showMenu(3, -1); }
+        });
         b.addView(c, lp(0, 10));
 
         TextView sec = tv("流量统计", 16, BLUE, true);
@@ -786,6 +827,9 @@ public final class RefUI {
         });
         au.addView(sw);
         k.addView(au);
+        k.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { showMenu(4, -1); }
+        });
         b.addView(k, lp(0, 10));
 
         if (d.engine.length() > 0) {
@@ -958,6 +1002,130 @@ public final class RefUI {
         }
     }
 
+    /**
+     * 线性描边图标：不用 emoji / 不用字体符号，避免不同 ROM 字形不一致。
+     * kind 0..4 = 底栏五 Tab；6..13 = 顶栏动作与卡片图标。
+     */
+    private static final class IconView extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final int kind;
+        private int color = 0xFF4B515B;
+        IconView(Context c, int kind) {
+            super(c);
+            this.kind = kind;
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(dp(c, 1.7f));
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeJoin(Paint.Join.ROUND);
+        }
+        void setColor(int c) { color = c; invalidate(); }
+
+        @Override protected void onDraw(Canvas cv) {
+            super.onDraw(cv);
+            float w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            p.setColor(color);
+            float s = Math.min(w, h);
+            float l = w * 0.14f, r = w * 0.86f, t = h * 0.14f, b = h * 0.86f;
+            Path path = new Path();
+            switch (kind) {
+                case 0: // 隧道：圆角方框 + 两行窗口
+                    float rad = s * 0.16f;
+                    cv.drawRoundRect(new RectF(l, t, r, b), rad, rad, p);
+                    cv.drawLine(l, t + (b - t) * 0.36f, r, t + (b - t) * 0.36f, p);
+                    cv.drawLine(w * 0.5f, t + (b - t) * 0.36f, w * 0.5f, b, p);
+                    break;
+                case 1: // 节点：脉冲折线
+                    path.moveTo(l, h * 0.55f);
+                    path.lineTo(w * 0.32f, h * 0.55f);
+                    path.lineTo(w * 0.42f, h * 0.28f);
+                    path.lineTo(w * 0.57f, h * 0.78f);
+                    path.lineTo(w * 0.68f, h * 0.48f);
+                    path.lineTo(r, h * 0.48f);
+                    cv.drawPath(path, p);
+                    break;
+                case 2: // 日志：文档 + 三行
+                    cv.drawRoundRect(new RectF(l, t, r, b), s * 0.10f, s * 0.10f, p);
+                    for (int i = 0; i < 3; i++) {
+                        float y = t + (b - t) * (0.30f + i * 0.22f);
+                        cv.drawLine(l + s * 0.14f, y, r - s * 0.14f, y, p);
+                    }
+                    break;
+                case 3: // 我的：头 + 肩
+                    cv.drawCircle(w * 0.5f, h * 0.36f, s * 0.14f, p);
+                    path.moveTo(l + s * 0.06f, b);
+                    path.quadTo(w * 0.5f, h * 0.48f, r - s * 0.06f, b);
+                    cv.drawPath(path, p);
+                    break;
+                case 4: // 设置：齿轮（圆环 + 8 齿）
+                    cv.drawCircle(w * 0.5f, h * 0.5f, s * 0.20f, p);
+                    cv.drawCircle(w * 0.5f, h * 0.5f, s * 0.085f, p);
+                    for (int i = 0; i < 8; i++) {
+                        double ang = i * Math.PI / 4.0;
+                        float x1 = (float) (w * 0.5f + Math.cos(ang) * s * 0.26f);
+                        float y1 = (float) (h * 0.5f + Math.sin(ang) * s * 0.26f);
+                        float x2 = (float) (w * 0.5f + Math.cos(ang) * s * 0.38f);
+                        float y2 = (float) (h * 0.5f + Math.sin(ang) * s * 0.38f);
+                        cv.drawLine(x1, y1, x2, y2, p);
+                    }
+                    break;
+                case 6: // ＋
+                    cv.drawLine(w * 0.5f, t, w * 0.5f, b, p);
+                    cv.drawLine(l, h * 0.5f, r, h * 0.5f, p);
+                    break;
+                case 7: // 扫码四角
+                    float q = s * 0.24f;
+                    cv.drawLine(l, t + q, l, t, p); cv.drawLine(l, t, l + q, t, p);
+                    cv.drawLine(r - q, t, r, t, p); cv.drawLine(r, t, r, t + q, p);
+                    cv.drawLine(l, b - q, l, b, p); cv.drawLine(l, b, l + q, b, p);
+                    cv.drawLine(r - q, b, r, b, p); cv.drawLine(r, b, r, b - q, p);
+                    break;
+                case 8: // 盾
+                    path.moveTo(w * 0.5f, t);
+                    path.lineTo(r, t + s * 0.14f);
+                    path.lineTo(r, h * 0.55f);
+                    path.quadTo(r, b, w * 0.5f, b);
+                    path.quadTo(l, b, l, h * 0.55f);
+                    path.lineTo(l, t + s * 0.14f);
+                    path.close();
+                    cv.drawPath(path, p);
+                    break;
+                case 9: // 日志工具：三条横线 + 圆点
+                    for (int i = 0; i < 3; i++) {
+                        float y = t + (b - t) * (0.24f + i * 0.26f);
+                        cv.drawCircle(l + s * 0.10f, y, s * 0.045f, p);
+                        cv.drawLine(l + s * 0.26f, y, r, y, p);
+                    }
+                    break;
+                case 10: // 复制：两张叠纸
+                    cv.drawRoundRect(new RectF(l, t, r - s * 0.14f, b - s * 0.14f),
+                            s * 0.08f, s * 0.08f, p);
+                    cv.drawRoundRect(new RectF(l + s * 0.16f, t + s * 0.16f, r, b),
+                            s * 0.08f, s * 0.08f, p);
+                    break;
+                case 11: // 刷新：圆弧 + 箭头
+                    cv.drawArc(new RectF(l, t, r, b), -50, 280, false, p);
+                    path.moveTo(r - s * 0.04f, t - s * 0.02f);
+                    path.lineTo(r + s * 0.04f, t - s * 0.06f);
+                    path.lineTo(r + s * 0.01f, t + s * 0.10f);
+                    cv.drawPath(path, p);
+                    break;
+                case 12: // 地球：圆 + 经纬线
+                    cv.drawCircle(w * 0.5f, h * 0.5f, s * 0.36f, p);
+                    cv.drawOval(new RectF(w * 0.5f - s * 0.15f, t + s * 0.04f,
+                            w * 0.5f + s * 0.15f, b - s * 0.04f), p);
+                    cv.drawLine(l + s * 0.06f, h * 0.5f, r - s * 0.06f, h * 0.5f, p);
+                    break;
+                default: // 13 在线用户：双人
+                    cv.drawCircle(w * 0.38f, h * 0.36f, s * 0.12f, p);
+                    path.moveTo(l, b); path.quadTo(w * 0.38f, h * 0.55f, w * 0.72f, b);
+                    cv.drawPath(path, p);
+                    cv.drawCircle(w * 0.72f, h * 0.32f, s * 0.09f, p);
+                    break;
+            }
+        }
+    }
+
     // =================================================================
     // 底部胶囊 Dock：5 个 Tab
     // =================================================================
@@ -977,12 +1145,12 @@ public final class RefUI {
             t.setGravity(Gravity.CENTER);
             t.setPadding(dp(a, 4), dp(a, 8), dp(a, 4), dp(a, 8));
             t.setClickable(true);
-            TextView ic = tv(ICONS[i], 20, 0xFF4B515B, false);
-            ic.setGravity(Gravity.CENTER);
+            IconView ic = new IconView(a, i);
+            ic.setColor(0xFF4B515B);
             TextView lb = tv(LABELS[i], 12, 0xFF4B515B, false);
             lb.setGravity(Gravity.CENTER);
-            lb.setPadding(0, dp(a, 2), 0, 0);
-            t.addView(ic);
+            lb.setPadding(0, dp(a, 3), 0, 0);
+            t.addView(ic, new LinearLayout.LayoutParams(dp(a, 22), dp(a, 22)));
             t.addView(lb);
             t.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) { switchTo(idx); }
