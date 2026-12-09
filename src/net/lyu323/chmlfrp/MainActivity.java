@@ -100,34 +100,44 @@ public class MainActivity extends Activity
     private void defaultNodes() {}
     private void defaultLogs() {}
 
-    /** 真实 runtime.log：最后 20 行，倒序显示。 */
+    /** v6.4：真实 runtime.log + 搜索 / 只看异常 / 折叠重复过滤，末 60 行倒序。 */
     private void loadLogs() {
         File f = new File(getFilesDir(), "runtime.log");
         if (!f.exists()) return;
+        StringBuilder raw = new StringBuilder();
         java.io.BufferedReader r = null;
         try {
-            r = new java.io.BufferedReader(new java.io.FileReader(f));
+            r = new java.io.BufferedReader(new java.io.InputStreamReader(
+                    new java.io.FileInputStream(f), "UTF-8"));
             String line;
-            java.util.LinkedList<String> tail = new java.util.LinkedList<String>();
             while ((line = r.readLine()) != null) {
                 if (line.trim().length() == 0) continue;
-                tail.addLast(line);
-                if (tail.size() > 20) tail.removeFirst();
-            }
-            String tm = new java.text.SimpleDateFormat("HH:mm:ss",
-                    java.util.Locale.CHINA).format(new java.util.Date(f.lastModified()));
-            for (int i = tail.size() - 1; i >= 0; i--) {
-                String s = tail.get(i);
-                RefUI.LogItem it = new RefUI.LogItem();
-                it.title = "本机守护进程";
-                it.time = tm;
-                it.tag = (s.contains("ERROR") || s.contains("WARN")) ? "WARN" : "INFO";
-                it.body = s.length() > 300 ? s.substring(0, 300) : s;
-                allLogs.add(it);
+                raw.append(line).append('\n');
             }
         } catch (Exception ignored) {
         } finally {
             if (r != null) try { r.close(); } catch (Exception ignored) {}
+        }
+        String filtered = FeatureHub.filterLog(raw.toString(), this);
+        java.util.LinkedList<String> tail = new java.util.LinkedList<String>();
+        for (String l : filtered.split("\n")) {
+            if (l.trim().length() == 0) continue;
+            tail.addLast(l);
+            if (tail.size() > 60) tail.removeFirst();
+        }
+        String tm = new java.text.SimpleDateFormat("HH:mm:ss",
+                java.util.Locale.CHINA).format(new java.util.Date(f.lastModified()));
+        for (int i = tail.size() - 1; i >= 0; i--) {
+            String s = tail.get(i);
+            RefUI.LogItem it = new RefUI.LogItem();
+            it.title = "本机守护进程";
+            it.time = tm;
+            String u = s.toUpperCase(java.util.Locale.CHINA);
+            it.tag = (s.contains("[错误]") || s.contains("[异常]") || u.contains("ERROR")
+                    || u.contains("FAIL")) ? "ERROR"
+                    : (u.contains("WARN") || s.contains("警告")) ? "WARN" : "INFO";
+            it.body = s.length() > 300 ? s.substring(0, 300) : s;
+            allLogs.add(it);
         }
     }
 
@@ -138,7 +148,7 @@ public class MainActivity extends Activity
         if (idx < 0 || idx >= data.tunnels.size()) return;
         final RefUI.Tunnel t = data.tunnels.get(idx);
         try {
-            bizStart(t);
+            if (!bizStart(t)) return;
             t.running = !t.running;
             t.status = t.running ? "在线" : "离线";
             toast(t.running ? "已启动隧道" : "已停止隧道");
@@ -378,7 +388,12 @@ public class MainActivity extends Activity
         if (data.kernel == null || data.kernel.length() == 0) data.kernel = "已安装 (内置核心)";
     }
 
-    private void bizStart(RefUI.Tunnel t) { Intent s;
+    private boolean bizStart(RefUI.Tunnel t) {
+                if (Config.readCurrent(this0()).trim().length() == 0) {
+            toast("配置为空：先在「选择隧道并拉取配置」或 ＋ 新建配置");
+            ui.showMenu(0, -1); return false;
+        }
+        Intent s;
         if (t.running) {
             try { FrpService.want(this0(), false); } catch (Throwable ignored) {}
             s = new Intent(this0(), FrpService.class).setAction(FrpService.ACTION_STOP);
@@ -393,25 +408,43 @@ public class MainActivity extends Activity
                 if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(s);
                 else startService(s);
             } catch (Throwable e) { toast("启动失败：" + e.getMessage()); }
-        } }
+        }
+        return true;
+    }
 
     private String[] bizMenu(int page, int index) {
-        if (page == 0) return new String[]{
+        if (page == 0) return addMore(0, new String[]{
             "编辑当前配置", "复制连接地址", "打开连接地址", "新建配置",
             "导入配置（粘贴）", "导出配置（复制）", "INI ⇄ TOML 转换", "删除当前配置",
             "启动前预检", "测试节点", "拉取该节点配置", "刷新隧道列表（真实 API）",
-            "选择隧道并拉取配置", "登录与账号"};
-        if (page == 1) return new String[]{
-            "设为当前节点", "测速该节点", "复制节点名", "查看该节点隧道", "拉取该节点配置"};
-        if (page == 2) return new String[]{"复制全部日志", "清空日志", "分享日志", "查看内核版本"};
-        if (page == 3) return new String[]{"登录 ChmlFrp（OAuth 授权）", "粘贴 ChmlFrp Token", "保存当前账号",
-            "切换账号", "退出登录", "打开官方面板", "签到信息与签到", "刷新账号信息", "登录状态"};
-        if (page == 4) return new String[]{
-            "检查内核版本", "重新探测内核", "检查 App 更新", "通知栏字段设置", "权限与保活体检"};
+            "选择隧道并拉取配置", "登录与账号"});
+        if (page == 1) return addMore(1, new String[]{
+            "设为当前节点", "测速该节点", "复制节点名", "查看该节点隧道", "拉取该节点配置"});
+        if (page == 2) return addMore(2, new String[]{
+            "复制全部日志", "清空日志", "分享日志", "查看内核版本"});
+        if (page == 3) return addMore(3, new String[]{"登录 ChmlFrp（OAuth 授权）", "粘贴 ChmlFrp Token", "保存当前账号",
+            "切换账号", "退出登录", "打开官方面板", "签到信息与签到", "刷新账号信息", "登录状态"});
+        if (page == 4) return addMore(4, new String[]{
+            "检查内核版本", "重新探测内核", "检查 App 更新", "通知栏字段设置", "权限与保活体检"});
         return null;
     }
 
+    /** 原菜单 + 历史完整版功能（FeatureHub），长菜单由 RefUI 自动限高滚动。 */
+    private String[] addMore(int page, String[] base) {
+        String[] more = FeatureHub.menus(page);
+        String[] r = new String[base.length + more.length];
+        System.arraycopy(base, 0, r, 0, base.length);
+        System.arraycopy(more, 0, r, base.length, more.length);
+        return r;
+    }
+
     private void bizAction(final int page, final int index, final int item) {
+        if (item == 1000) { emptyAction(page); return; }
+        final int[] base = {14, 5, 4, 9, 5};
+        if (page >= 0 && page < base.length && item >= base[page]) {
+            featureAction(page, item - base[page], index);
+            return;
+        }
         if (page == 0) {
             final RefUI.Tunnel t = index >= 0 && index < data.tunnels.size()
                     ? data.tunnels.get(index) : null;
@@ -647,6 +680,108 @@ public class MainActivity extends Activity
         });
     }
 
+    // =================================================================
+    // v6.4：历史完整版功能（FeatureHub）统一分发
+    // =================================================================
+    private void emptyAction(int page) {
+        if (page == 2) { showFeature(35, FeatureHub.run(this0(), 35, "")); return; }
+        ui.showMenu(3, -1);
+        bizPull(false);
+        toast("登录并刷新后，节点与隧道会显示在这里");
+    }
+
+    private void featureAction(int page, int i, int index) {
+        featureById(FeatureHub.idFor(page, i), index);
+    }
+
+    private void featureById(final int id, final int index) {
+        FeatureHub.touch(this0());
+        final int k = FeatureHub.kind(id);
+        if (id == 0 || id == 28) { emptyAction(id == 0 ? 0 : 1); return; }
+        if (id == 2) {
+            final String[] names = FeatureHub.tunnelNames(this0());
+            if (names.length == 0) { toast("暂无可选隧道，先刷新列表"); return; }
+            final boolean[] picked = new boolean[names.length];
+            picked[0] = true;
+            ui.showCheckMenu("批量启动（可多选）", names, picked, new RefUI.CheckCb() {
+                public void onDone(final boolean[] sel) {
+                    toast("正在生成合并配置…");
+                    new Thread(new Runnable() {
+                        public void run() {
+                            final String r = FeatureHub.batchStart(this0(), sel, names);
+                            runOnUiThread(new Runnable() {
+                                public void run() { toast(r); refresh(); }
+                            });
+                        }
+                    }).start();
+                }
+            });
+            return;
+        }
+        if (k == FeatureHub.K_OPTIONS) {
+            final String[] o = FeatureHub.options(id);
+            if (o == null) { toast("该功能暂无可选项"); return; }
+            ui.showPickSub(FeatureHub.title(id), o, FeatureHub.optionSubs(id),
+                    new RefUI.PickCb() {
+                        public void onIndex(int w) {
+                            afterSet(id, FeatureHub.set(this0(), id, w, ""));
+                        }
+                    });
+            return;
+        }
+        if (k == FeatureHub.K_TEXT) {
+            ui.showText(FeatureHub.title(id), FeatureHub.hint(id),
+                    FeatureHub.value(this0(), id), new RefUI.InputCb() {
+                        public void onText(String t) {
+                            afterSet(id, FeatureHub.set(this0(), id, -1, t));
+                        }
+                    });
+            return;
+        }
+        if (k == FeatureHub.K_CONFIRM) {
+            confirm(FeatureHub.title(id), FeatureHub.confirmMsg(id), new Runnable() {
+                public void run() { afterSet(id, FeatureHub.set(this0(), id, -1, "")); }
+            });
+            return;
+        }
+        // 网络探测类放后台，其余直接出报告白卡
+        if (id == 30 || id == 20 || id == 31 || id == 9 || id == 62) {
+            toast("正在处理…");
+            new Thread(new Runnable() {
+                public void run() {
+                    final String r = FeatureHub.run(this0(), id, "");
+                    runOnUiThread(new Runnable() {
+                        public void run() { showFeature(id, r); }
+                    });
+                }
+            }).start();
+        } else {
+            showFeature(id, FeatureHub.run(this0(), id, ""));
+        }
+    }
+
+    private void afterSet(final int id, final String r) {
+        if (r == null) return;
+        if (r.startsWith(FeatureHub.NEED_TEXT)) {
+            String hint = r.substring(r.indexOf('|') + 1);
+            ui.showText(FeatureHub.title(id), hint, "", new RefUI.InputCb() {
+                public void onText(String t) {
+                    showFeature(id, FeatureHub.finishText(this0(), t));
+                }
+            });
+            return;
+        }
+        showFeature(id, r);
+    }
+
+    private void showFeature(final int id, final String r) {
+        if (r == null) return;
+        ui.showInfo(FeatureHub.title(id), r, new Runnable() {
+            public void run() { copy("功能报告", r); toast("已复制"); }
+        });
+        refresh();
+    }
+
     private void bizPull() { bizPull(true); }
 
     private void bizPull(final boolean silent) {
@@ -711,12 +846,19 @@ public class MainActivity extends Activity
     }
 
     private void bizAdd() {
-        final String[] names = Templates.names(Kernel.cached() != null && !"INI".equals(Kernel.cached().typeLabel()));
-        pick("选择配置模板", names, new TextCb() {
-            public void onText(String s) {
-                int i = Integer.parseInt(s);
-                final String txt = Templates.get(Kernel.cached() != null && !"INI".equals(Kernel.cached().typeLabel()), i);
-                input("新配置内容", txt, new TextCb() {
+                String[] a = Templates.names(false);
+        String[] b = Templates.names(true);
+        final String[] names = new String[a.length + b.length];
+        System.arraycopy(a, 0, names, 0, a.length);
+        System.arraycopy(b, 0, names, a.length, b.length);
+        final String[] subs = new String[names.length];
+        for (int q = 0; q < names.length; q++)
+            subs[q] = q < a.length ? "INI · 当前内核（ChmlFrp 0.51.2）" : "TOML · 标准 frp 0.6x（需内核支持）";
+        ui.showPickSub("选择配置模板（" + names.length + " 套）", names, subs,
+                new RefUI.PickCb() {
+            public void onIndex(int i) {
+                final String txt = body(i);
+                input("新配置内容（改占位符后保存）", txt, new TextCb() {
                     public void onText(String body) {
                         try { Config.create(this0(), "新建-" + System.currentTimeMillis() % 10000, body); } catch (Exception e) { toast("新建失败：" + e.getMessage()); }
                         toast("已新建配置"); refresh();
@@ -725,6 +867,9 @@ public class MainActivity extends Activity
             }
         });
     }
+
+    private String body(int i) {         int n = Templates.names(false).length;
+        return i < n ? Templates.get(false, i) : Templates.get(true, i - n); }
 
     private void bizScan() {
         ui.showPick("导入配置", new String[]{"粘贴文本导入", "从剪贴板读取"},
@@ -755,9 +900,11 @@ public class MainActivity extends Activity
     }
 
     private void bizShield() {
-        try {
-            confirm("权限与保活体检", Perm.summary(Perm.check(this0())), null);
-        } catch (Throwable t) { toast("体检不可用"); }
+        FeatureHub.touch(this0());
+        ui.showPickSub("功能中心（" + FeatureHub.count() + " 项）",
+                FeatureHub.allNames(), FeatureHub.allSubs(), new RefUI.PickCb() {
+            public void onIndex(int i) { featureById(FeatureHub.idAt(i), -1); }
+        });
     }
 
     private Activity this0() { return this; }

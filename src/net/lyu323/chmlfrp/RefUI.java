@@ -290,7 +290,10 @@ public final class RefUI {
     private void buildTunnels(LinearLayout b) {
         b.addView(searchBox("搜索隧道名称、域名或 ID...", 0), lp(0, 16));
         if (d.tunnels.isEmpty()) {
-            b.addView(emptyCard("暂无隧道", "点右上角 ＋ 添加一条隧道"), lp(0, 12));
+            b.addView(emptyCard("暂无隧道", "登录后刷新，或点 ＋ 新建一条配置",
+                    "去登录 / 刷新", new View.OnClickListener() {
+                        public void onClick(View v) { act.onMenu(0, -1, 1000); }
+                    }), lp(0, 12));
             return;
         }
         for (int i = 0; i < d.tunnels.size(); i++) {
@@ -317,7 +320,7 @@ public final class RefUI {
         LinearLayout tx = new LinearLayout(a);
         tx.setOrientation(LinearLayout.VERTICAL);
         tx.setPadding(dp(a, 14), 0, 0, 0);
-        TextView id = tv("#" + t.id + "  " + t.name, 19, TEXT, true);
+        TextView id = tv("#" + t.id + "  " + t.name, 17, TEXT, true);
         // 编号用蓝色（Spannable）
         SpannableString ss = new SpannableString("#" + t.id + "  " + t.name);
         ss.setSpan(new android.text.style.ForegroundColorSpan(BLUE), 0,
@@ -383,8 +386,8 @@ public final class RefUI {
         box.setBackground(round(CARD, 18));
         box.setPadding(dp(a, 20), dp(a, 18), dp(a, 20), dp(a, 12));
         if (title != null && title.length() > 0) {
-            TextView h = tv(title, 19, TEXT, true);
-            h.setPadding(0, 0, 0, dp(a, 12));
+            TextView h = tv(title, 17, TEXT, true);
+            h.setPadding(0, 0, 0, dp(a, 10));
             box.addView(h);
         }
         ScrollView sc = new ScrollView(a);
@@ -398,13 +401,22 @@ public final class RefUI {
         // v6.3.0：统一改成「居中卡片」，左右留 5% 边距，不再贴边铺满
         dlg.setOnShowListener(new android.content.DialogInterface.OnShowListener() {
             public void onShow(android.content.DialogInterface di) {
-                android.view.Window w = dlg.getWindow();
+                final android.view.Window w = dlg.getWindow();
                 if (w == null) return;
-                int sw = a.getResources().getDisplayMetrics().widthPixels;
+                final int sw = a.getResources().getDisplayMetrics().widthPixels;
+                final int sh = a.getResources().getDisplayMetrics().heightPixels;
                 w.setLayout((int) (sw * 0.90f),
                         android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
                 w.setBackgroundDrawable(
                         new android.graphics.drawable.ColorDrawable(0x00000000));
+                // v6.4：功能中心 73 项 / 长报告统一限高 78%，内部 ScrollView 滚动
+                w.getDecorView().post(new Runnable() {
+                    public void run() {
+                        int h = w.getDecorView().getHeight();
+                        int max = (int) (sh * 0.78f);
+                        if (h > max) w.setLayout((int) (sw * 0.90f), max);
+                    }
+                });
             }
         });
         return new AlertDialogHolder(dlg, box);
@@ -429,7 +441,7 @@ public final class RefUI {
         LinearLayout foot = new LinearLayout(a);
         foot.setOrientation(LinearLayout.HORIZONTAL);
         foot.setGravity(Gravity.CENTER_VERTICAL);
-        TextView cancel = tv(cancelLabel, 16, SUB, false);
+        TextView cancel = tv(cancelLabel, 15, SUB, false);
         cancel.setPadding(dp(a, 4), dp(a, 12), dp(a, 20), dp(a, 8));
         cancel.setTag(h.dlg);
         cancel.setOnClickListener(new View.OnClickListener() {
@@ -447,7 +459,7 @@ public final class RefUI {
         final EditText e = new EditText(a);
         e.setText(prefill == null ? "" : prefill);
         e.setSelection(e.getText().length());
-        e.setTextSize(14);
+        e.setTextSize(13);
         e.setTextColor(TEXT);
         e.setHintTextColor(0xFF8A93A0);
         e.setBackground(roundStroke(GREY, LINE, 1, 10));
@@ -465,8 +477,8 @@ public final class RefUI {
         final AlertDialogHolder h = card(title);
         for (int i = 0; i < items.length; i++) {
             final int w = i;
-            TextView it = tv(items[i], 17, TEXT, false);
-            it.setPadding(dp(a, 4), dp(a, 13), dp(a, 4), dp(a, 13));
+            TextView it = tv(items[i], 15, TEXT, false);
+            it.setPadding(dp(a, 6), dp(a, 10), dp(a, 6), dp(a, 10));
             it.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) { h.dlg.dismiss(); cb.onIndex(w); }
             });
@@ -481,6 +493,78 @@ public final class RefUI {
         h.dlg.show();
     }
 
+    /** v6.4：带副标题的紧凑列表（模板选择、功能中心）。主 15 / 副 12，右下取消。 */
+    public void showPickSub(String title, final String[] names,
+                            final String[] subs, final PickCb cb) {
+        final AlertDialogHolder h = card(title);
+        for (int i = 0; i < names.length; i++) {
+            final int w = i;
+            LinearLayout row = new LinearLayout(a);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(dp(a, 6), dp(a, 9), dp(a, 6), dp(a, 9));
+            row.addView(tv(names[i], 15, TEXT, true));
+            if (subs != null && i < subs.length && subs[i].length() > 0) {
+                TextView sub = tv(subs[i], 12, SUB, false);
+                sub.setPadding(0, dp(a, 3), 0, 0);
+                sub.setLineSpacing(dp(a, 1), 1f);
+                row.addView(sub);
+            }
+            row.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { h.dlg.dismiss(); cb.onIndex(w); }
+            });
+            h.box.addView(row);
+            if (i != names.length - 1) {
+                View ln = new View(a);
+                ln.setBackgroundColor(LINE);
+                h.box.addView(ln, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(a, 1))));
+            }
+        }
+        addFoot(h, "取消", "", new View.OnClickListener() {
+            public void onClick(View v) { h.dlg.dismiss(); }
+        });
+        LinearLayout foot = (LinearLayout) h.box.getChildAt(h.box.getChildCount() - 1);
+        foot.getChildAt(1).setVisibility(View.GONE);
+        h.dlg.show();
+    }
+
+    /** v6.4：长报告白卡（自检 / 设备 / 文档 / 日志诊断），可滚动、可复制。 */
+    public void showInfo(String title, final String text, final Runnable onCopy) {
+        final AlertDialogHolder h = card(title);
+        TextView m = tv(text, 13, TEXT, false);
+        m.setPadding(0, 0, 0, dp(a, 8));
+        m.setLineSpacing(dp(a, 3), 1f);
+        h.box.addView(m);
+        addFoot(h, "关闭", onCopy == null ? "" : "复制", new View.OnClickListener() {
+            public void onClick(View v) { h.dlg.dismiss(); if (onCopy != null) onCopy.run(); }
+        });
+        if (onCopy == null) {
+            LinearLayout foot = (LinearLayout) h.box.getChildAt(h.box.getChildCount() - 1);
+            foot.getChildAt(1).setVisibility(View.GONE);
+        }
+        h.dlg.show();
+    }
+
+    /** v6.4：简单输入（搜索 / 自定义地址 / 单行设置）。 */
+    public void showText(String title, String hint, String prefill, final InputCb cb) {
+        final AlertDialogHolder h = card(title);
+        final EditText e = new EditText(a);
+        e.setHint(hint);
+        e.setText(prefill == null ? "" : prefill);
+        e.setSelection(e.getText().length());
+        e.setTextSize(14);
+        e.setTextColor(TEXT);
+        e.setHintTextColor(0xFF8A93A0);
+        e.setBackground(roundStroke(GREY, LINE, 1, 10));
+        e.setPadding(dp(a, 12), dp(a, 10), dp(a, 12), dp(a, 10));
+        e.setSingleLine(true);
+        h.box.addView(e, lp(0, 4));
+        addFoot(h, "取消", "确定", new View.OnClickListener() {
+            public void onClick(View v) { h.dlg.dismiss(); cb.onText(e.getText().toString()); }
+        });
+        h.dlg.show();
+    }
+
     public void showCheckMenu(String title, final String[] items,
                               final boolean[] picked, final CheckCb cb) {
         final AlertDialogHolder h = card(title);
@@ -488,7 +572,7 @@ public final class RefUI {
             final int w = i;
             final android.widget.CheckBox cbx = new android.widget.CheckBox(a);
             cbx.setText(items[i]);
-            cbx.setTextSize(16);
+            cbx.setTextSize(14);
             cbx.setTextColor(TEXT);
             cbx.setChecked(picked[i]);
             cbx.setPadding(dp(a, 10), dp(a, 10), dp(a, 4), dp(a, 10));
@@ -507,7 +591,7 @@ public final class RefUI {
 
     public void showConfirm(String title, String msg, final Runnable ok) {
         final AlertDialogHolder h = card(title);
-        TextView m = tv(msg, 15, SUB, false);
+        TextView m = tv(msg, 14, SUB, false);
         m.setPadding(0, 0, 0, dp(a, 8));
         m.setLineSpacing(dp(a, 3), 1f);
         h.box.addView(m);
@@ -533,8 +617,8 @@ public final class RefUI {
         list.setPadding(dp(a, 6), dp(a, 8), dp(a, 6), dp(a, 4));
         for (int i = 0; i < items.length; i++) {
             final int w = i;
-            TextView it = tv(items[i], 16, TEXT, false);
-            it.setPadding(dp(a, 18), dp(a, 12), dp(a, 18), dp(a, 12));
+            TextView it = tv(items[i], 15, TEXT, false);
+            it.setPadding(dp(a, 16), dp(a, 10), dp(a, 16), dp(a, 10));
             it.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) { dlg.dismiss(); act.onMenu(page, index, w); }
             });
@@ -644,7 +728,10 @@ public final class RefUI {
         b.addView(listTitle);
 
         if (d.nodes.isEmpty()) {
-            b.addView(emptyCard("暂无节点", "下拉刷新可获取节点列表"));
+            b.addView(emptyCard("暂无节点", "登录并刷新后，节点与在线隧道会显示在这里",
+                    "去登录 / 刷新", new View.OnClickListener() {
+                        public void onClick(View v) { act.onMenu(1, -1, 1000); }
+                    }));
             return;
         }
         for (int i = 0; i < d.nodes.size(); i++) {
@@ -673,9 +760,15 @@ public final class RefUI {
         TextView lb = tv("在线节点", 15, 0xFF4B5B72, false);
         lb.setPadding(0, dp(a, 24), 0, 0);
         c.addView(lb);
-        TextView num = tv(d.onlineNodes + " / " + d.totalNodes, 30, TEXT, true);
+        TextView num = tv(d.onlineNodes + " / " + d.totalNodes, 26, TEXT, true);
         num.setPadding(0, dp(a, 4), 0, 0);
         c.addView(num);
+        if (d.totalNodes == 0) {
+            TextView tip = tv("登录后刷新可获取节点与隧道", 12, 0xFF6B7A90, false);
+            tip.setPadding(0, dp(a, 10), 0, 0);
+            tip.setLineSpacing(dp(a, 2), 1f);
+            c.addView(tip);
+        }
         return c;
     }
 
@@ -776,15 +869,15 @@ public final class RefUI {
         SpannableString ss = new SpannableString("#" + n.id + "  " + n.name);
         ss.setSpan(new android.text.style.ForegroundColorSpan(BLUE), 0,
                 ("#" + n.id).length(), SpannableString.SPAN_EXCLUSIVE_EXCLUSIVE);
-        TextView t = tv("", 19, TEXT, true);
+        TextView t = tv("", 17, TEXT, true);
         t.setText(ss);
         h.addView(t, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         h.addView(tv(n.status, 15, BLUE, false));
         c.addView(h);
 
-        TextView meta = tv("隧道 " + n.tunnels + " · 连接 " + n.conns + " · " + n.load
-                + "% 负载（部分指标）", 14, SUB, false);
+        TextView meta = tv("隧道 " + n.tunnels + " · 连接 " + n.conns
+                + (n.load > 0 ? " · " + n.load + "% 负载" : ""), 13, SUB, false);
         meta.setPadding(0, dp(a, 10), 0, 0);
         c.addView(meta);
 
@@ -803,9 +896,11 @@ public final class RefUI {
         View div = new View(a);
         div.setBackgroundColor(LINE);
         c.addView(div, lp(0, 14));
-        c.addView(kvRow("支持协议", dash(n.proto)), lp(0, 12));
-        c.addView(kvRow("运行时长", dash(n.uptime)), lp(0, 8));
-        c.addView(kvRow("今日流量", dash(n.traffic)), lp(0, 8));
+        if (!d.brief) {
+            c.addView(kvRow("支持协议", dash(n.proto)), lp(0, 12));
+            c.addView(kvRow("运行时长", dash(n.uptime)), lp(0, 8));
+            c.addView(kvRow("今日流量", dash(n.traffic)), lp(0, 8));
+        }
         return c;
     }
 
@@ -824,7 +919,10 @@ public final class RefUI {
     // =================================================================
     private void buildLogs(LinearLayout b) {
         if (d.logs.isEmpty()) {
-            b.addView(emptyCard("暂无日志", "启动隧道后这里会显示运行日志"), lp(0, 10));
+            b.addView(emptyCard("暂无日志", "启动隧道后这里会显示运行日志",
+                    "查看内核信息", new View.OnClickListener() {
+                        public void onClick(View v) { act.onMenu(2, -1, 1000); }
+                    }), lp(0, 10));
             return;
         }
         for (int i = 0; i < d.logs.size(); i++) {
@@ -834,17 +932,22 @@ public final class RefUI {
             LinearLayout h = new LinearLayout(a);
             h.setOrientation(LinearLayout.HORIZONTAL);
             h.setGravity(Gravity.CENTER_VERTICAL);
-            h.addView(tv(it.title, 17, TEXT, true));
-            TextView time = tv(it.time, 15, SUB, false);
+            h.addView(tv(it.title, 16, TEXT, true));
+            TextView time = tv(it.time, 13, SUB, false);
             time.setPadding(dp(a, 10), 0, 0, 0);
             h.addView(time);
             h.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1f));
-            TextView tag = tv(it.tag, 13, BLUE, true);
+            int tagColor = BLUE;
+            String u = it.tag.toUpperCase(java.util.Locale.CHINA);
+            if (u.contains("ERR") || u.contains("FAIL") || u.contains("错误")) tagColor = 0xFFD45555;
+            else if (u.contains("WARN") || u.contains("警告")) tagColor = 0xFFD89532;
+            else if (u.contains("OK") || u.contains("成功")) tagColor = 0xFF3E9E6B;
+            TextView tag = tv(it.tag, 12, tagColor, true);
             tag.setBackground(round(SOFT2, 8));
             tag.setPadding(dp(a, 11), dp(a, 5), dp(a, 11), dp(a, 5));
             h.addView(tag);
             c.addView(h);
-            TextView body = tv(it.body, 16, TEXT, false);
+            TextView body = tv(it.body, 14, TEXT, false);
             body.setPadding(0, dp(a, 12), 0, 0);
             c.addView(body);
             b.addView(c, lp(0, 10));
@@ -1126,16 +1229,33 @@ public final class RefUI {
     }
 
     private View emptyCard(String t, String sub) {
+        return emptyCard(t, sub, null, null);
+    }
+
+    /** v6.4：空态带一个可点的动作按钮（去登录 / 刷新 / 拉取配置）。 */
+    private View emptyCard(String t, String sub, String action,
+                           final View.OnClickListener l) {
         LinearLayout c = card();
-        c.setPadding(dp(a, 18), dp(a, 26), dp(a, 18), dp(a, 26));
+        c.setPadding(dp(a, 18), dp(a, 24), dp(a, 18), dp(a, 22));
         c.setGravity(Gravity.CENTER_HORIZONTAL);
-        TextView a1 = tv(t, 17, TEXT, true);
+        TextView a1 = tv(t, 16, TEXT, true);
         a1.setGravity(Gravity.CENTER);
         c.addView(a1);
-        TextView a2 = tv(sub, 14, SUB, false);
+        TextView a2 = tv(sub, 13, SUB, false);
         a2.setGravity(Gravity.CENTER);
         a2.setPadding(0, dp(a, 8), 0, 0);
         c.addView(a2);
+        if (action != null && l != null) {
+            TextView go = tv(action, 14, BLUE, true);
+            go.setPadding(dp(a, 18), dp(a, 8), dp(a, 18), dp(a, 8));
+            go.setBackground(round(SOFT2, 12));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            p.topMargin = dp(a, 16);
+            go.setOnClickListener(l);
+            c.addView(go, p);
+        }
         return c;
     }
 
