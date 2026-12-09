@@ -63,36 +63,20 @@ public class MainActivity extends Activity implements RefUI.Actions {
     // ================================================================
     private void loadData() {
         allTunnels.clear(); allNodes.clear(); allLogs.clear();
+        // 账号 / 统计 / 流量 / 签到全部由 bizLoad() 从 BizApi 真实缓存填充，
+        // 这里不再写任何示例值（上一版写死的邮箱、27GB、注册时间就是这么来的）。
         try { bizLoad(); } catch (Throwable t) { t.printStackTrace(); }
-        if (allTunnels.isEmpty()) defaultTunnels();
-        if (allNodes.isEmpty()) defaultNodes();
+        defaultTunnels();
+        defaultNodes();
         loadLogs();
-        if (allLogs.isEmpty()) defaultLogs();
-
-        data.tunnels.clear(); data.tunnels.addAll(allTunnels);
-        data.nodes.clear(); data.nodes.addAll(allNodes);
-        data.logs.clear(); data.logs.addAll(allLogs);
-
-        RefUI.Account ac = data.account;
-        ac.name  = sp.getString("name", ac.name.length() > 0 ? ac.name : "linqiuyu");
-        ac.mail  = sp.getString("mail", ac.mail.length() > 0 ? ac.mail : "3013884522@qq.c…");
-        ac.uid   = sp.getString("uid", ac.uid.length() > 0 ? ac.uid : "#60687");
-        ac.real  = sp.getString("real", ac.real.length() > 0 ? ac.real : "未实名");
-        ac.group = sp.getString("group", ac.group.length() > 0 ? ac.group : "未实名");
-        ac.tunnel = sp.getString("tunnelCount", ac.tunnel.length() > 0 ? ac.tunnel : "1 / 2");
-        ac.left  = sp.getString("left", ac.left.length() > 0 ? ac.left : "27.00 GB");
-        ac.bandwidth = sp.getString("bandwidth", "10 Mbps / 10 Mbps");
-        ac.reg   = sp.getString("reg", ac.reg.length() > 0 ? ac.reg : "2026-12-07 12:35:25");
-        ac.signed = sp.getBoolean("signed", ac.signed);
+        defaultLogs();
 
         for (int i = 0; i < 5; i++) data.sw[i] = sp.getBoolean("sw" + i, i == 0);
         data.autoUpdate = sp.getBoolean("autoUpdate", false);
         data.brief = sp.getBoolean("brief", true);
         data.onlyOnline = sp.getBoolean("onlyOnline", false);
         data.notOverload = sp.getBoolean("notOverload", false);
-        for (int i = 0; i < 7; i++) data.daily[i] = sp.getLong("day" + i, data.daily[i]);
-        data.kernel = sp.getString("kernelText",
-                data.kernel.length() > 0 ? data.kernel : "已安装 (内置核心)");
+        data.dates = BizApi.last7Dates();
         data.engine = "ChmlFrp 引擎";
         applyFilters();
     }
@@ -110,33 +94,10 @@ public class MainActivity extends Activity implements RefUI.Actions {
         for (RefUI.LogItem it : allLogs) data.logs.add(it);
     }
 
-    private void defaultTunnels() {
-        RefUI.Tunnel t = new RefUI.Tunnel();
-        t.id = "212522"; t.name = "123"; t.type = "HTTP"; t.status = "离线";
-        t.node = "澳大利亚"; t.domain = "huanyu1823.asia";
-        t.engine = "chm";
-        allTunnels.add(t);
-    }
-
-    private void defaultNodes() {
-        RefUI.Node n = new RefUI.Node();
-        n.id = "117"; n.name = "北京"; n.status = "在线";
-        n.tunnels = 123; n.conns = 11; n.load = 2;
-        n.proto = "TCP / UDP"; n.uptime = "14 小时 51 分钟";
-        n.traffic = "入 555.87 MB / 出 7.41 GB";
-        allNodes.add(n);
-    }
-
-    private void defaultLogs() {
-        RefUI.LogItem a = new RefUI.LogItem();
-        a.title = "本机守护进程"; a.time = "16:39:19"; a.tag = "INFO";
-        a.body = "本机守护进程已启动";
-        allLogs.add(a);
-        RefUI.LogItem b = new RefUI.LogItem();
-        b.title = "本机守护进程"; b.time = "16:39:20"; b.tag = "INFO";
-        b.body = "本机守护进程 已启动，监听 127.0.0.1:62000";
-        allLogs.add(b);
-    }
+    /** 没有真实数据时不编示例，UI 会显示「暂无 / 先登录刷新」的空态卡。 */
+    private void defaultTunnels() {}
+    private void defaultNodes() {}
+    private void defaultLogs() {}
 
     /** 真实 runtime.log：最后 20 行，倒序显示。 */
     private void loadLogs() {
@@ -198,22 +159,17 @@ public class MainActivity extends Activity implements RefUI.Actions {
         toast(on ? "已开启" : "已关闭");
     }
 
-    @Override public void onSign() {
-        bizSign();
-        sp.edit().putBoolean("signed", true).apply();
-        data.account.signed = true;
-        ui.refresh();
-        toast("已签到");
-    }
+    /** 用户卡右侧按钮：未登录→登录菜单；已登录未签→面板签到；已签→看状态。 */
+    @Override public void onSign() { bizSign(); }
 
     @Override public void onAdd()          { bizAdd(); }
     @Override public void onScan()         { bizScan(); }
     @Override public void onShield()       { bizShield(); }
-    @Override public void onNodeSelect(int index) { showBizMenu(1, index); }
+    @Override public void onNodeSelect(int index) { ui.showMenu(1, index); }
 
-    @Override public void onMore(int index) { showBizMenu(0, index); }
+    @Override public void onMore(int index) { ui.showMenu(0, index); }
 
-    @Override public void onLogTools()     { showBizMenu(2, -1); }
+    @Override public void onLogTools()     { ui.showMenu(2, -1); }
 
     @Override public void onCopyLog() {
         StringBuilder s = new StringBuilder();
@@ -277,44 +233,21 @@ public class MainActivity extends Activity implements RefUI.Actions {
         if (ui != null) ui.refresh();
     }
 
-    private void showBizMenu(final int page, final int index) {
-        String[] items = menuFor(page, index);
-        if (items == null || items.length == 0) return;
-        new AlertDialog.Builder(this)
-                .setItems(items, new DialogInterface.OnClickListener() {
-                    public void onClick(DialogInterface d, int w) { onMenu(page, index, w); }
-                })
-                .setNegativeButton("取消", null).show();
-    }
-
     // ================================================================
     // 通用小工具
     // ================================================================
     protected interface TextCb { void onText(String s); }
 
     protected void input(String title, String prefill, final TextCb cb) {
-        final EditText e = new EditText(this);
-        e.setText(prefill == null ? "" : prefill);
-        e.setSelection(e.getText().length());
-        e.setTextSize(13);
-        e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        e.setMinLines(6);
-        e.setPadding(24, 16, 24, 16);
-        new AlertDialog.Builder(this).setTitle(title).setView(e)
-                .setPositiveButton("保存", new DialogInterface.OnClickListener() {
-                    public void onClick(DialogInterface d, int w) {
-                        cb.onText(e.getText().toString());
-                    }
-                })
-                .setNegativeButton("取消", null).show();
+        ui.showInput(title, prefill, new RefUI.InputCb() {
+            public void onText(String s) { cb.onText(s); }
+        });
     }
 
     protected void pick(String title, final String[] items, final TextCb cb) {
-        new AlertDialog.Builder(this).setTitle(title)
-                .setItems(items, new DialogInterface.OnClickListener() {
-                    public void onClick(DialogInterface d, int w) { cb.onText(String.valueOf(w)); }
-                })
-                .setNegativeButton("取消", null).show();
+        ui.showPick(title, items, new RefUI.PickCb() {
+            public void onIndex(int i) { cb.onText(String.valueOf(i)); }
+        });
     }
 
     protected void copy(String label, String s) {
@@ -336,12 +269,21 @@ public class MainActivity extends Activity implements RefUI.Actions {
         try {
             Uri u = i == null ? null : i.getData();
             if (u != null && "chmlerp".equals(u.getScheme())) {
-                String code = u.getQueryParameter("code");
-                if (code != null) {
-                    sp.edit().putString("oauthCode", code).apply();
-                    bizCallback(code);
-                    toast("登录信息已接收");
-                }
+                final String code = u.getQueryParameter("code");
+                final String state = u.getQueryParameter("state");
+                if (code == null) return;
+                new Thread(new Runnable() {
+                    public void run() {
+                        final boolean ok = BizApi.onCallback(this0(), code, state);
+                        runOnUiThread(new Runnable() {
+                            public void run() {
+                                toast(ok ? "登录成功，正在拉取账号信息" : "登录回调校验失败，请重试");
+                                if (ok) bizPull();
+                                else refresh();
+                            }
+                        });
+                    }
+                }).start();
             }
         } catch (Throwable ignored) {}
     }
@@ -358,9 +300,10 @@ public class MainActivity extends Activity implements RefUI.Actions {
                     .putExtra(FrpService.EXTRA_MODE, "config");
                 if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(s); else startService(s); } } catch (Throwable ignored) {}
         }
+        bizPull();   // 启动后静默做一次真实拉取，不用假数据占位
     }
 
-    // ---- 数据装配 ----
+    // ---- 数据装配：全部来自真实缓存 / 真实接口 ----
     private void bizLoad() {
         
         try {
@@ -408,31 +351,30 @@ public class MainActivity extends Activity implements RefUI.Actions {
         data.onlineNodes = map.size(); data.totalNodes = map.size();
         data.onlineTunnels = 0;
         for (RefUI.Tunnel t : allTunnels) if (t.running) data.onlineTunnels++;
-        data.inTraffic = fmt(0); data.outTraffic = fmt(0);
-        
-        try {
-            data.account.name = Session.loggedIn(this0()) ? "已登录" : "未登录";
-            data.account.mail = Session.expiryLabel(this0());
-            data.account.uid = Session.token(this0()).length() > 8
-                    ? Session.token(this0()).substring(0, 8) + "…" : "—";
-            data.account.tunnel = allTunnels.size() + " 条";
-            List<AccountStore.A> as = AccountStore.list(this0());
-            data.account.group = as.size() + " 个账号";
-        } catch (Throwable ignored) {}
-        
-        try {
-            long[] g = Traffic.grandTotal();
-            data.inTraffic = fmt(g[0]); data.outTraffic = fmt(g[1]);
-            double[][] h = Traffic.history();
-            for (int i = 0; i < 7; i++)
-                data.daily[i] = (h != null && h.length > i && h[i].length > 1)
-                        ? (long) (h[i][0] + h[i][1]) : 0L;
-        } catch (Throwable ignored) {}
-        data.kernel = Kernel.cached() == null ? "内置核心" : (Kernel.cached().typeLabel() + " · " + Kernel.cached().formatHint(Config.isToml(Config.readCurrent(this0())) ? "TOML" : "INI"));
+
+        RefUI.Account ac = data.account;
+        ac.loggedIn = BizApi.loggedIn(this0());
+        ac.name = BizApi.field(this0(), "uname");
+        if (ac.name.length() == 0) ac.name = ac.loggedIn ? "已登录" : "未登录";
+        ac.group = BizApi.field(this0(), "ugroup");
+        ac.uid = BizApi.field(this0(), "uid");
+        ac.points = BizApi.field(this0(), "upoints");
+        ac.tunnel = BizApi.field(this0(), "utunnel");
+        ac.conns = BizApi.field(this0(), "uconns");
+        ac.up = BizApi.field(this0(), "uup");
+        ac.down = BizApi.field(this0(), "udown");
+        ac.signed = BizApi.signToday(this0());
+        ac.signText = !ac.loggedIn ? "登录" : (ac.signed ? "已签到" : "去签到");
+        data.accountCount = BizApi.accountCount(this0());
+        long[] g = Traffic.grandTotal();
+        data.inTraffic = BizApi.fmt(g[0]);
+        data.outTraffic = BizApi.fmt(g[1]);
+        data.daily = BizApi.last7(this0());
+        data.kernel = (Kernel.cached() == null ? "内置核心" : (Kernel.cached().typeLabel() + " · " + Kernel.cached().formatHint(Config.isToml(Config.readCurrent(this0())) ? "TOML" : "INI")));
         if (data.kernel == null || data.kernel.length() == 0) data.kernel = "已安装 (内置核心)";
     }
 
-    // ---- 启动 / 停止 ----
+    // ---- 启动 / 停止：真实 Service ----
     private void bizStart(RefUI.Tunnel t) {
         
         Intent s = new Intent(this0(), FrpService.class);
@@ -448,11 +390,16 @@ public class MainActivity extends Activity implements RefUI.Actions {
         if (page == 0) return new String[]{
             "编辑当前配置", "复制连接地址", "打开连接地址", "新建配置",
             "导入配置（粘贴）", "导出配置（复制）", "INI ⇄ TOML 转换", "删除当前配置",
-            "启动前预检", "测试节点", "登录 / 切换 Token", "切换账号 / 退出登录"};
-        if (page == 1) return new String[]{"设为当前节点", "测速该节点", "复制节点名", "查看该节点隧道"};
+            "启动前预检", "测试节点", "拉取该节点配置", "刷新隧道列表（真实 API）",
+            "选择隧道并拉取配置", "登录与账号"};
+        if (page == 1) return new String[]{
+            "设为当前节点", "测速该节点", "复制节点名", "查看该节点隧道", "拉取该节点配置"};
         if (page == 2) return new String[]{"复制全部日志", "清空日志", "分享日志", "查看内核版本"};
-        if (page == 3) return new String[]{"登录 / 切换 Token", "切换账号", "退出登录", "刷新账号信息"};
-        if (page == 4) return new String[]{"检查内核版本", "重新探测内核", "检查 App 更新", "通知栏字段设置"};
+        if (page == 3) return new String[]{
+            "OAuth / 面板登录", "粘贴 Token 直登", "保存当前账号", "切换账号",
+            "退出登录", "打开官方面板", "签到信息与签到", "刷新账号信息"};
+        if (page == 4) return new String[]{
+            "检查内核版本", "重新探测内核", "检查 App 更新", "通知栏字段设置", "权限与保活体检"};
         return null;
     }
 
@@ -461,31 +408,23 @@ public class MainActivity extends Activity implements RefUI.Actions {
         if (page == 0) {
             final RefUI.Tunnel t = index >= 0 && index < data.tunnels.size()
                     ? data.tunnels.get(index) : null;
+            final String node = t == null ? "" : t.node;
             switch (item) {
-                case 0: // 编辑当前配置
+                case 0:
                     input("编辑当前配置", Config.readCurrent(this0()), new TextCb() {
                         public void onText(String s) { try { Config.write(this0(), Config.DEFAULT, s); } catch (Exception e) { toast("保存失败：" + e.getMessage()); } toast("配置已保存"); refresh(); }
                     });
                     break;
-                case 1:
-                    copy("连接地址", t == null ? "" : addrOf(t));
-                    break;
-                case 2:
-                    bizOpen(index);
-                    break;
-                case 3:
-                    bizAdd();
-                    break;
-                case 4: // 导入配置
+                case 1: copy("连接地址", t == null ? "" : addrOf(t)); break;
+                case 2: bizOpen(index); break;
+                case 3: bizAdd(); break;
+                case 4:
                     input("粘贴配置内容", "", new TextCb() {
                         public void onText(String s) { try { Config.write(this0(), Config.DEFAULT, s); } catch (Exception e) { toast("导入失败：" + e.getMessage()); } toast("已导入"); refresh(); }
                     });
                     break;
-                case 5:
-                    copy("当前配置", Config.readCurrent(this0()));
-                    break;
-                case 6:
-                    
+                case 5: copy("当前配置", Config.readCurrent(this0())); break;
+                case 6: 
                     final String cur = Config.readCurrent(this0());
                     if (Ini2Toml.looksLikeIni(cur)) {
                         String[] r = Ini2Toml.convert(cur);
@@ -495,20 +434,15 @@ public class MainActivity extends Activity implements RefUI.Actions {
                                 toast("已转为 TOML"); refresh();
                             }
                         });
-                    } else toast("当前已是 TOML 或无法识别");
-                    break;
+                    } else toast("当前已是 TOML 或无法识别"); break;
                 case 7:
-                    new AlertDialog.Builder(this0()).setTitle("删除当前配置")
-                        .setMessage("确定删除？此操作不可撤销。")
-                        .setPositiveButton("删除", new DialogInterface.OnClickListener() {
-                            public void onClick(DialogInterface d, int w) { Config.delete(this0(), Config.DEFAULT); toast("已删除"); refresh(); }
-                        }).setNegativeButton("取消", null).show();
+                    confirm("删除当前配置", "确定删除？此操作不可撤销。", new Runnable() {
+                        public void run() { Config.delete(this0(), Config.DEFAULT); toast("已删除"); refresh(); }
+                    });
                     break;
-                case 8: // 启动前预检
-                    toast(Diagnose.check(Config.resolveEndpoint(this0()), Config.server(Config.readCurrent(this0()))[0]).report);
-                    break;
-                case 9: // 测试节点
-                    final String host = t == null ? "" : t.node;
+                case 8: toast(Diagnose.check(Config.resolveEndpoint(this0()), Config.server(Config.readCurrent(this0()))[0]).report); break;
+                case 9:
+                    toast("正在测速…");
                     new Thread(new Runnable() {
                         public void run() {
                             final String r = bizProbe();
@@ -518,27 +452,10 @@ public class MainActivity extends Activity implements RefUI.Actions {
                         }
                     }).start();
                     break;
-                case 10: // 登录 / 切换 Token
-                    input("粘贴 UserToken", Session.token(this0()), new TextCb() {
-                        public void onText(String s) {
-                            String tk = s.trim();
-                            if (tk.length() == 0) { toast("Token 不能为空"); return; }
-                            Session.saveManual(this0(), tk);
-                            toast("已保存 Token"); refresh();
-                        }
-                    });
-                    break;
-                case 11: // 切换账号 / 退出登录
-                    final String[] acc = accountLabels();
-                    pick("账号（点选切换，最后一项退出登录）", acc, new TextCb() {
-                        public void onText(String s) {
-                            int i = Integer.parseInt(s);
-                            if (i == acc.length - 1) { Session.clear(this0()); toast("已退出登录"); }
-                            else { AccountStore.switchTo(this0(), i); toast("已切换账号"); }
-                            refresh();
-                        }
-                    });
-                    break;
+                case 10: pullConfigFor(node, ""); break;
+                case 11: bizPull(); break;
+                case 12: chooseTunnels(node); break;
+                case 13: ui.showMenu(3, -1); break;
             }
             return;
         }
@@ -564,9 +481,11 @@ public class MainActivity extends Activity implements RefUI.Actions {
                 case 3:
                     StringBuilder s = new StringBuilder();
                     for (RefUI.Tunnel x : allTunnels)
-                        if (n.name.equals(x.node)) s.append("#").append(x.id).append(" ").append(x.name).append('\n');
+                        if (n.name.equals(x.node))
+                            s.append("#").append(x.id).append(" ").append(x.name).append('\n');
                     toast(s.length() == 0 ? "该节点下暂无隧道" : s.toString().trim());
                     break;
+                case 4: pullConfigFor(n.name, ""); break;
             }
             return;
         }
@@ -574,8 +493,9 @@ public class MainActivity extends Activity implements RefUI.Actions {
             switch (item) {
                 case 0: onCopyLog(); break;
                 case 1:
-                    try { new File(getFilesDir(), "runtime.log").delete(); } catch (Throwable ignored) {}
-                    toast("日志已清空"); break;
+                    try { new File(getFilesDir(), "runtime.log").delete(); }
+                    catch (Throwable ignored) {}
+                    toast("日志已清空"); refresh(); break;
                 case 2:
                     StringBuilder s = new StringBuilder();
                     for (RefUI.LogItem it : data.logs)
@@ -591,35 +511,49 @@ public class MainActivity extends Activity implements RefUI.Actions {
         }
         if (page == 3) {
             switch (item) {
-                case 0:
-                    input("粘贴 UserToken", Session.token(this0()), new TextCb() {
+                case 0: BizApi.startOAuth(this0()); toast("请在浏览器完成授权后返回"); break;
+                case 1:
+                    input("粘贴 Access Token", Session.token(this0()), new TextCb() {
                         public void onText(String s) {
                             String tk = s.trim();
-                            if (tk.length() == 0) return;
+                            if (tk.length() < 8) { toast("令牌格式不对"); return; }
                             Session.saveManual(this0(), tk);
-                            toast("已保存"); refresh();
+                            toast("已保存令牌"); bizPull();
                         }
                     });
                     break;
-                case 1:
-                    final String[] acc = accountLabels();
-                    pick("切换账号", acc, new TextCb() {
+                case 2:
+                    BizApi.saveCurrentAccount(this0());
+                    toast("已存为本机账号档案"); refresh();
+                    break;
+                case 3:
+                    final String[] acc = BizApi.accountLabels(this0());
+                    pick("切换本机账号", acc, new TextCb() {
                         public void onText(String s) {
                             int i = Integer.parseInt(s);
-                            if (i == acc.length - 1) { Session.clear(this0()); }
-                            else { AccountStore.switchTo(this0(), i); }
-                            toast("已切换"); refresh();
+                            if (i == acc.length - 1) { BizApi.logout(this0()); toast("已退出登录"); }
+                            else { BizApi.switchAccount(this0(), i); toast("已切换账号"); }
+                            bizPull();
                         }
                     });
                     break;
-                case 2: Session.clear(this0()); toast("已退出登录"); break;
-                case 3: bizPull(); break;
+                case 4:
+                    BizApi.logout(this0()); toast("已退出登录"); refresh(); break;
+                case 5: BizApi.openSign(this0()); break;
+                case 6:
+                    confirm("签到信息", BizApi.signSummary(this0())
+                            + "\n\n官方面板签到需点选验证码，App 不绕过验证。",
+                            new Runnable() {
+                                public void run() { BizApi.openSign(this0()); }
+                            });
+                    break;
+                case 7: bizPull(); break;
             }
             return;
         }
         if (page == 4) {
             switch (item) {
-                case 0: toast("内核：" + Kernel.cached() == null ? "内置核心" : (Kernel.cached().typeLabel() + " · " + Kernel.cached().formatHint(Config.isToml(Config.readCurrent(this0())) ? "TOML" : "INI"))); break;
+                case 0: toast("内核：" + (Kernel.cached() == null ? "内置核心" : (Kernel.cached().typeLabel() + " · " + Kernel.cached().formatHint(Config.isToml(Config.readCurrent(this0())) ? "TOML" : "INI")))); break;
                 case 1:
                     toast("正在探测…");
                     new Thread(new Runnable() {
@@ -645,10 +579,10 @@ public class MainActivity extends Activity implements RefUI.Actions {
                     break;
                 case 3:
                     final String[] nf = new String[]{"速度", "事件", "完整信息", "待机通知"};
-                    new AlertDialog.Builder(this0()).setTitle("通知栏显示字段")
-                        .setMultiChoiceItems(nf, null, null)
-                        .setPositiveButton("知道了", null).show();
+                    confirm("通知栏显示字段", "当前启用：" + nf.length + " 项（字段开关沿用原有配置）",
+                            new Runnable() { public void run() {} });
                     break;
+                case 4: bizShield(); break;
             }
         }
     }
@@ -667,13 +601,52 @@ public class MainActivity extends Activity implements RefUI.Actions {
         return "";
     }
 
-    // ---- 刷新：真实重读 + Token 续期 ----
+    /** 真实拉取配置（官方 tunnel_config）。 */
+    private void pullConfigFor(final String node, final String names) {
+        if (node == null || node.length() == 0) { toast("请先选一个节点"); return; }
+        toast("正在拉取配置…");
+        new Thread(new Runnable() {
+            public void run() {
+                String r;
+                try { r = BizApi.pullConfig(this0(), node, names); }
+                catch (Throwable e) { r = "拉取失败：" + e.getMessage(); }
+                final String out = r;
+                runOnUiThread(new Runnable() {
+                    public void run() { toast(out); refresh(); }
+                });
+            }
+        }).start();
+    }
+
+    /** 从真实隧道缓存里多选，然后按官方 tunnel_names 一次拉合并配置。 */
+    private void chooseTunnels(final String node) {
+        final java.util.List<String> names = new java.util.ArrayList<String>();
+        try { for (TunnelStore.T x : TunnelStore.load(this0())) if (x.name.length() > 0) names.add(x.name); } catch (Throwable ignored) {}
+        if (names.isEmpty()) { toast("暂无可选隧道，先刷新列表"); return; }
+        final String[] arr = names.toArray(new String[0]);
+        final boolean[] picked = new boolean[arr.length];
+        picked[0] = true;
+        ui.showCheckMenu("选择要拉取的隧道", arr, picked, new RefUI.CheckCb() {
+            public void onDone(boolean[] sel) {
+                StringBuilder b = new StringBuilder();
+                for (int i = 0; i < arr.length; i++)
+                    if (sel[i]) { if (b.length() > 0) b.append(','); b.append(arr[i]); }
+                if (b.length() == 0) { toast("未选择隧道"); return; }
+                pullConfigFor(node, b.toString());
+            }
+        });
+    }
+
+    /** 真实刷新：登录续期 + /tunnel + /userinfo + 签到 + 本机状态 + 流量采样。 */
     private void bizPull() {
         new Thread(new Runnable() {
             public void run() {
-                try { Session.ensure(this0()); Kernel.probe(this0()); } catch (Throwable ignored) {}
+                String r;
+                try { r = BizApi.pullAll(this0()); }
+                catch (Throwable e) { r = "刷新失败：" + e.getMessage(); }
+                final String out = r;
                 runOnUiThread(new Runnable() {
-                    public void run() { refresh(); toast("已刷新"); }
+                    public void run() { refresh(); toast(out); }
                 });
             }
         }).start();
@@ -701,10 +674,8 @@ public class MainActivity extends Activity implements RefUI.Actions {
         }
     }
 
-    private void bizSign() {
-        sp.edit().putLong("signAt", System.currentTimeMillis()).apply();
-        try { Session.ensure(this0()); } catch (Throwable ignored) {}
-    }
+    /** 用户卡按钮：统一打开账号白卡菜单（登录 / 签到 / 切换 / 面板）。 */
+    private void bizSign() { ui.showMenu(3, -1); }
 
     private void bizBrief(boolean brief) {
         sp.edit().putBoolean("brief", brief).apply();
@@ -712,7 +683,8 @@ public class MainActivity extends Activity implements RefUI.Actions {
 
     private void bizBattery() {
         try { Perm.requestBatteryWhitelist(this0()); } catch (Throwable t) {
-            try { startActivity(new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); }
+            try { startActivity(new Intent(
+                    android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); }
             catch (Throwable ignored) { toast("请到系统设置里关闭电池优化"); }
         }
     }
@@ -746,39 +718,16 @@ public class MainActivity extends Activity implements RefUI.Actions {
     private void bizShield() {
         try {
             String s = Perm.summary(Perm.check(this0()));
-            new AlertDialog.Builder(this0()).setTitle("权限与保活体检")
-                .setMessage(s).setPositiveButton("知道了", null).show();
+            confirm("权限与保活体检", s, new Runnable() { public void run() {} });
         } catch (Throwable t) { toast("体检不可用"); }
-    }
-
-    private void bizCallback(String code) {
-        try { String[] pk = Net.pkce(); String v = Net.exchangeCode(code, pk[1]); if (v != null) Session.save(this0(), new org.json.JSONObject(v)); } catch (Throwable ignored) {}
-    }
-
-    private String fmt(long b) {
-        if (b <= 0) return "0 B";
-        if (b < 1024) return b + " B";
-        if (b < 1048576) return String.format(java.util.Locale.CHINA, "%.2f KB", b / 1024.0);
-        if (b < 1073741824L) return String.format(java.util.Locale.CHINA, "%.2f MB", b / 1048576.0);
-        return String.format(java.util.Locale.CHINA, "%.2f GB", b / 1073741824.0);
     }
 
     private Activity this0() { return this; }
 
     private String bizProbe() { try { Net.request(Net.API, Session.token(this), ""); return "节点可达"; } catch (Throwable e) { return "节点不可达：" + e.getMessage(); } }
 
-    private String[] accountLabels() {
-        try {
-            java.util.List<AccountStore.A> l = AccountStore.list(this);
-            String[] out = new String[l.size() + 1];
-            for (int i = 0; i < l.size(); i++)
-                out[i] = (l.get(i).userName.length() > 0 ? l.get(i).userName : "账号 " + (i + 1))
-                        + "  " + l.get(i).shortToken();
-            out[l.size()] = "退出登录";
-            return out;
-        } catch (Throwable t) {
-            return new String[]{"默认账号", "退出登录"};
-        }
+    private void confirm(String title, String msg, final Runnable ok) {
+        ui.showConfirm(title, msg, ok);
     }
 
 }
