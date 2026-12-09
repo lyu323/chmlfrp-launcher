@@ -38,14 +38,14 @@ public final class ConsoleFrame {
     private ConsoleFrame() {}
 
     // ---- Aurora 2 色板：与统一壳 Design / GlassDock 完全一致 ----
-    public static final int BG      = 0xFF080C13;
-    public static final int CARD    = 0xE6162436;
-    public static final int CARD_HI = 0xE62A3C52;
-    public static final int TEXT    = 0xFFEAF2FF;
-    public static final int MUTED   = 0xFF94AAC4;
-    public static final int ACCENT  = 0xFF5EE6C4;
-    public static final int FAINT   = 0xFF627A96;
-    public static final int LINE    = 0x335EE6C4;
+    public static final int BG      = 0xFFF5F6F8;
+    public static final int CARD    = 0xFFFFFFFF;
+    public static final int CARD_HI = 0xFFFFFFFF;
+    public static final int TEXT    = 0xFF151A21;
+    public static final int MUTED   = 0xFF6B7482;
+    public static final int ACCENT  = 0xFF3D6FD8;
+    public static final int FAINT   = 0xFF6B7482;
+    public static final int LINE    = 0xFFE4E8EE;
 
     public static int dp(Context c, float v) {
         return (int) (v * c.getResources().getDisplayMetrics().density + 0.5f);

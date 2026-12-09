@@ -41,41 +41,41 @@ public final class Theme {
     private static Def base() {
         // v4.1.0：默认底改成 Aurora 墨黑，21 套主题里用户自选的仍可覆盖
         return new Def()
-                .c(0xFF080C13, 0xFF121A27, 0xFF25364D, 0xFFEAF2FF, 0xFF94AAC4)
-                .a(0xFF5EE6C4, 0xFF2FB89B, 0xFF163A38, 0xFF4ADE80, 0xFFFB7185, 0xFFFBBF24)
-                .x(0xFF080D15, 0xFFBBD3EA, 0xFF0F1724, 0xFF101A28, 0xFF111A28)
-                .h(0xFF10283C, 0xFF0B1626);
+                .c(0xFFF5F6F8, 0xFFFFFFFF, 0xFFE4E8EE, 0xFF151A21, 0xFF6B7482)
+                .a(0xFF3D6FD8, 0xFF2A55B8, 0xFFE9EFFB, 0xFF2E9E63, 0xFFD24B4B, 0xFFC08A22)
+                .x(0xFFFFFFFF, 0xFF2A3038, 0xFFF7F8FA, 0xFFF7F8FA, 0xFFFFFFFF)
+                .h(0xFFFFFFFF, 0xFFFFFFFF);
     }
 
     private static Def plain() { return base().g(0, 0, 0, 0, 0, 0); }
 
     public static final Def[] ALL = new Def[]{
         // ---- 0..9：v2.3 原有，id 保持不变，老用户偏好不失效 ----
-        plain().n("Aurora", "墨黑 · 薄荷 · 全新默认", true, false, "深色"),
+        plain().n("标准", "浅色 · 统一", false, false, "浅色"),
 
         new Def().n("夜间", "护眼深色", true, false, "深色")
-              .c(0xFF101720, 0xFF1C2631, 0xFF33404E, 0xFFECEFF4, 0xFF9AAAB8)
-              .a(0xFF64B5F6, 0xFF1E88E5, 0xFF17324C, 0xFF81C784, 0xFFEF9A9A, 0xFFFFB74D)
-              .x(0xFF0C1116, 0xFFCFD8DC, 0xFF172230, 0xFF172230, 0xFF1C2631)
+              .c(0xFF101720, 0xFFFFFFFF, 0xFF33404E, 0xFFECEFF4, 0xFF9AAAB8)
+              .a(0xFF3D6FD8, 0xFF1E88E5, 0xFF17324C, 0xFF81C784, 0xFFEF9A9A, 0xFFC08A22)
+              .x(0xFF0C1116, 0xFFCFD8DC, 0xFFF7F8FA, 0xFFF7F8FA, 0xFFFFFFFF)
               .h(0xFF0A2540, 0xFF1565C0).g(0, 0, 0, 0, 0, 0),
 
         new Def().n("液态玻璃", "半透明 · 光斑 · 高光描边", false, true, "玻璃")
-              .c(0x00000000, 0xB8FFFFFF, 0x66FFFFFF, 0xFF1B2A3A, 0xFF5D7488)
+              .c(0x00000000, 0xB8FFFFFF, 0xFFE4E8EE, 0xFF1B2A3A, 0xFF5D7488)
               .a(0xFF2A6FE0, 0xFF1550B8, 0x55CBE2FF, 0xFF1E9A62, 0xFFD64550, 0xFFE08A18)
               .x(0xE0152230, 0xFFD6E6F2, 0x9AFFFFFF, 0x78FFFFFF, 0x9AFFFFFF)
               .h(0xE02262C8, 0xB84FA8F0)
-              .g(0x9CFFFFFF, 0xDBFFFFFF, 0x8860B8FF, 0x88F2A0D8, 0x8878E8D8, 0xFFEAF1FB),
+              .g(0x9CFFFFFF, 0xFFE4E8EE, 0x8860B8FF, 0x88F2A0D8, 0x8878E8D8, 0xFFEAF1FB),
 
         new Def().n("暗夜玻璃", "深色玻璃 · 霓虹光斑", true, true, "玻璃")
-              .c(0x00000000, 0x99223140, 0x40FFFFFF, 0xFFF0F5FB, 0xFFA8BCD0)
-              .a(0xFF82C4FF, 0xFF3A86E8, 0x44A0D8FF, 0xFF6FD8A8, 0xFFFF9AA2, 0xFFFFC46B)
-              .x(0xD008101A, 0xFFCFE0EE, 0x70FFFFFF, 0x40FFFFFF, 0x99223140)
+              .c(0x00000000, 0x99223140, 0xFFE4E8EE, 0xFFF0F5FB, 0xFFA8BCD0)
+              .a(0xFF3D6FD8, 0xFF3A86E8, 0x44A0D8FF, 0xFF6FD8A8, 0xFFFF9AA2, 0xFFFFC46B)
+              .x(0xD008101A, 0xFFCFE0EE, 0x70FFFFFF, 0xFFE4E8EE, 0x99223140)
               .h(0xD0102350, 0xB84A2F90)
-              .g(0x8C1A2A3C, 0x55FFFFFF, 0x774A80FF, 0x66C44AF0, 0x5528D8C8, 0xFF070D18),
+              .g(0x8C1A2A3C, 0x55FFFFFF, 0x774A80FF, 0x66C44AF0, 0x5528D8C8, 0xFFF5F6F8),
 
         new Def().n("深海蓝", "深蓝沉浸", true, false, "深色")
               .c(0xFF0A1626, 0xFF122642, 0xFF26456B, 0xFFE6F0FF, 0xFF8FB0D0)
-              .a(0xFF4FB0FF, 0xFF2A7FD4, 0xFF183A60, 0xFF4FD8A8, 0xFFFF8A95, 0xFFFFC46B)
+              .a(0xFF3D6FD8, 0xFF2A7FD4, 0xFF183A60, 0xFF4FD8A8, 0xFFFF8A95, 0xFFFFC46B)
               .x(0xFF081320, 0xFFBFD8F0, 0xFF102038, 0xFF102038, 0xFF122642)
               .h(0xFF062B52, 0xFF1670B8).g(0, 0, 0, 0, 0, 0),
 
@@ -99,7 +99,7 @@ public final class Theme {
 
         new Def().n("OLED 纯黑", "纯黑省电 · 高对比", true, false, "深色")
               .c(0xFF000000, 0xFF000000, 0xFF303030, 0xFFFFFFFF, 0xFF9E9E9E)
-              .a(0xFF82C4FF, 0xFF42A5F5, 0xFF142433, 0xFF69F0AE, 0xFFFF8A80, 0xFFFFD54F)
+              .a(0xFF3D6FD8, 0xFF42A5F5, 0xFF142433, 0xFF69F0AE, 0xFFFF8A80, 0xFFFFD54F)
               .x(0xFF000000, 0xFFE0E0E0, 0xFF0A0A0A, 0xFF0A0A0A, 0xFF000000)
               .h(0xFF0A2540, 0xFF1565C0).g(0, 0, 0, 0, 0, 0),
 
@@ -113,24 +113,24 @@ public final class Theme {
               .h(0xFF4A148C, 0xFF7B1FA2).g(0, 0, 0, 0, 0, 0),
 
         new Def().n("玫瑰金玻璃", "粉金光晕 · 半透明", false, true, "玻璃")
-              .c(0x00000000, 0xA0FFF6F3, 0x66FFFFFF, 0xFF3A2430, 0xFF8E6E78)
+              .c(0x00000000, 0xA0FFF6F3, 0xFFE4E8EE, 0xFF3A2430, 0xFF8E6E78)
               .a(0xFFC2185B, 0xFFAD1457, 0x55FFD9E8, 0xFF2E9E7B, 0xFFD0455A, 0xFFD9834A)
               .x(0xE02A1620, 0xFFF7E4EC, 0x9AFFFFFF, 0x70FFFFFF, 0xAAFFF4F2)
               .h(0xE0B04A6A, 0xB8E0A0B8)
               .g(0xA0FFF6F3, 0xE6FFFFFF, 0x88FFB0C8, 0x77FFD8A0, 0x66C8B0FF, 0xFFFFF0F5),
 
         new Def().n("午夜蓝玻璃", "深蓝霓虹 · 半透明", true, true, "玻璃")
-              .c(0x00000000, 0x8C0E2240, 0x40FFFFFF, 0xFFEAF2FF, 0xFF9CB6D4)
+              .c(0x00000000, 0x8C0E2240, 0xFFE4E8EE, 0xFF151A21, 0xFF9CB6D4)
               .a(0xFF64B5FF, 0xFF2A7FD4, 0x4482C4FF, 0xFF5FD8B0, 0xFFFF9AA8, 0xFFFFC46B)
-              .x(0xD005101F, 0xFFCFE0F2, 0x70FFFFFF, 0x40FFFFFF, 0x99102840)
+              .x(0xD005101F, 0xFFCFE0F2, 0x70FFFFFF, 0xFFE4E8EE, 0x99102840)
               .h(0xD0072247, 0xB82A4A8A)
               .g(0x8C0E2240, 0x55FFFFFF, 0x773A70FF, 0x5528B8E0, 0x4470D8C0, 0xFF050B18),
 
         new Def().n("赛博霓虹", "青紫高对比 · 极客", true, false, "深色")
               .c(0xFF080812, 0xFF12121F, 0xFF2E2E48, 0xFFF2F2FF, 0xFF8E8EB8)
-              .a(0xFF00E5FF, 0xFF00B8D4, 0xFF14283A, 0xFF39FF14, 0xFFFF2D6F, 0xFFFFD400)
+              .a(0xFF3D6FD8, 0xFF3D6FD8, 0xFF14283A, 0xFF39FF14, 0xFFFF2D6F, 0xFFFFD400)
               .x(0xFF05050A, 0xFFD8D8F0, 0xFF0E0E1A, 0xFF0E0E1A, 0xFF12121F)
-              .h(0xFF12003A, 0xFF006064).g(0, 0, 0, 0, 0, 0),
+              .h(0xFF12003A, 0xFFE9EFFB).g(0, 0, 0, 0, 0, 0),
 
         new Def().n("石墨灰", "中性无彩色 · 耐看", false, false, "浅色")
               .c(0xFFF0F1F3, 0xFFFFFFFF, 0xFFD8DBDF, 0xFF232629, 0xFF71767C)
@@ -146,7 +146,7 @@ public final class Theme {
 
         new Def().n("森林墨绿", "深绿沉静", true, false, "深色")
               .c(0xFF0C1712, 0xFF14241C, 0xFF2A4034, 0xFFE6F2E9, 0xFF8FB29A)
-              .a(0xFF66D9A0, 0xFF2FA36C, 0xFF173528, 0xFF8FE388, 0xFFFF9E9E, 0xFFE8C56B)
+              .a(0xFF2E9E63, 0xFF2FA36C, 0xFF173528, 0xFF8FE388, 0xFFFF9E9E, 0xFFE8C56B)
               .x(0xFF08120D, 0xFFD6EEDD, 0xFF102018, 0xFF102018, 0xFF14241C)
               .h(0xFF0B3D2A, 0xFF1B7A52).g(0, 0, 0, 0, 0, 0),
 
@@ -164,7 +164,7 @@ public final class Theme {
 
         new Def().n("高对比无障碍", "纯黑底 · 亮黄描边 · 大字", true, false, "无障碍")
               .c(0xFF000000, 0xFF000000, 0xFFFFEB3B, 0xFFFFFFFF, 0xFFD8D8D8)
-              .a(0xFFFFEB3B, 0xFFFFC107, 0xFF332E00, 0xFF00E676, 0xFFFF5252, 0xFFFFAB00)
+              .a(0xFFFFEB3B, 0xFFFFC107, 0xFF332E00, 0xFF2E9E63, 0xFFFF5252, 0xFFFFAB00)
               .x(0xFF000000, 0xFFFFFFFF, 0xFF0A0A0A, 0xFF0A0A0A, 0xFF000000)
               .h(0xFF000000, 0xFF3A3000).g(0, 0, 0, 0, 0, 0),
 
@@ -176,6 +176,11 @@ public final class Theme {
               .h(0xFF5B72D6, 0xFF8FA6EE)
               .g(0xEEFFFFFF, 0xFFFFFFFF, 0x6678A6FF, 0x55B9A0F0, 0x4496D8E8, 0xFFEDF1F8),
     };
+
+    static {
+        // v5.1.0：历史主题保留可选，渲染统一按浅色、非玻璃。
+        for (Def d : ALL) { d.dark = false; d.glass = false; }
+    }
 
     public static int count() { return ALL.length; }
 

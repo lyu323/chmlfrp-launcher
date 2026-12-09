@@ -96,7 +96,7 @@ public final class LiquidLens {
         android.graphics.drawable.GradientDrawable g =
                 new android.graphics.drawable.GradientDrawable(
                         android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                        new int[]{0xE6101826, 0xF20C131F, 0xFF080C13});
+                        new int[]{0xFFFFFFFF, 0xF20C131F, 0xFFF5F6F8});
         g.setCornerRadius(dp(c, 20));
         g.setStroke(dp(c, 1), 0x332C4058);
         return g;
@@ -131,7 +131,7 @@ public final class LiquidLens {
         final RectF oval = new RectF();
 
         // 彩边三层：青 / 紫 / 橙，错位偏移
-        static final int[] RIM_COLORS = {0xFF5EE6C4, 0xFFB69CFF, 0xFFFFB86B};
+        static final int[] RIM_COLORS = {0xFF3D6FD8, 0xFFE4E8EE, 0xFFE4E8EE};
         static final float[] RIM_OFF = {-1.6f, 0f, 1.6f};
 
         Lens(Context c, String[] ic, String[] lb, OnPick p) {
@@ -276,13 +276,13 @@ public final class LiquidLens {
             float a = Math.max(0f, Math.min(1f, scale));
 
             // 外晕
-            glow.setColor(0x665EE6C4);
+            glow.setColor(0xFFE4E8EE);
             glow.setAlpha((int) (110 * a));
             c.drawCircle(x, y, R * 1.18f, glow);
 
             // ① 玻璃体：径向渐变 + 暗边
             RadialGradient rg = new RadialGradient(x - R * 0.3f, y - R * 0.35f, R * 1.25f,
-                    new int[]{0x66FFFFFF, 0x222A3B55, 0xCC0A1220},
+                    new int[]{0xFFE4E8EE, 0x222A3B55, 0xCC0A1220},
                     new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP);
             glass.setShader(rg);
             glass.setAlpha((int) (235 * a));
@@ -314,8 +314,8 @@ public final class LiquidLens {
             }
             // 彩虹弧：SweepGradient 只画上半圈
             SweepGradient sg = new SweepGradient(x, y,
-                    new int[]{0xFF5EE6C4, 0xFF7AA2FF, 0xFFB69CFF,
-                              0xFFFFB86B, 0xFF5EE6C4}, null);
+                    new int[]{0xFF3D6FD8, 0xFF6E8FD6, 0xFFE4E8EE,
+                              0xFFE4E8EE, 0xFF3D6FD8}, null);
             arc.setShader(sg);
             arc.setAlpha((int) (190 * a));
             oval.set(x - R, y - R, x + R, y + R);
@@ -353,7 +353,7 @@ public final class LiquidLens {
             float x = centerOf(active), y = getHeight() * 0.5f;
             float R = dp(getContext(), 26);
             RadialGradient rg = new RadialGradient(x, y, R * 1.4f,
-                    new int[]{0x335EE6C4, 0x00000000}, null, Shader.TileMode.CLAMP);
+                    new int[]{0xFFE4E8EE, 0x00000000}, null, Shader.TileMode.CLAMP);
             Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
             p.setShader(rg); p.setAlpha(120);
             c.drawCircle(x, y, R * 1.4f, p);

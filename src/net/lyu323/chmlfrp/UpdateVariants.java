@@ -35,9 +35,9 @@ import java.util.zip.ZipFile;
 public final class UpdateVariants {
     private UpdateVariants() {}
 
-    private static final int TEXT  = 0xFFEAF2FF;
+    private static final int TEXT  = 0xFF151A21;
     private static final int FAINT = 0xFF9AB4CC;
-    private static final int MINT  = 0xFF5EE6C4;
+    private static final int MINT  = 0xFF3D6FD8;
     private static final int GOLD  = 0xFFFFC46B;
 
     private static int dp(Context c, float v) {
@@ -94,7 +94,7 @@ public final class UpdateVariants {
                 + "   ·   当前已装包型："
                 + (installed.isEmpty() ? "未知" : (installedMulti ? "全 ABI 兼容包" : "主包（arm64）"))
                 + "\n两个包的代码 / 功能 / 签名 / 权限完全相同，只是多带几份内核。");
-        env.setTextSize(10.5f); env.setTextColor(FAINT);
+        env.setTextSize(12f); env.setTextColor(FAINT);
         env.setPadding(0, 0, 0, dp(c, 8));
         root.addView(env);
 
@@ -114,7 +114,7 @@ public final class UpdateVariants {
             GradientDrawable g = new GradientDrawable();
             g.setColor(recommend ? 0xFF1D3A34 : 0xFF16243A);
             g.setCornerRadius(dp(c, 14));
-            g.setStroke(dp(c, 1), recommend ? 0x885EE6C4 : 0x335EE6C4);
+            g.setStroke(dp(c, 1), recommend ? 0x885EE6C4 : 0xFFE4E8EE);
             card.setBackground(g);
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -138,7 +138,7 @@ public final class UpdateVariants {
 
             TextView note = new TextView(c);
             note.setText(v.note);
-            note.setTextSize(10.5f); note.setTextColor(FAINT);
+            note.setTextSize(12f); note.setTextColor(FAINT);
             note.setPadding(0, dp(c, 4), 0, 0);
             card.addView(note);
 
@@ -154,7 +154,7 @@ public final class UpdateVariants {
         foot.setText(VARIANTS.length == 1
                 ? "ℹ️ 本项目只有一个安装包，无需选择。"
                 : "ℹ️ 不确定选哪个就点带「推荐」的；装错也不影响功能，只是多占一点存储。");
-        foot.setTextSize(10.5f); foot.setTextColor(FAINT);
+        foot.setTextSize(12f); foot.setTextColor(FAINT);
         foot.setPadding(0, dp(c, 2), 0, dp(c, 6));
         root.addView(foot);
         return root;

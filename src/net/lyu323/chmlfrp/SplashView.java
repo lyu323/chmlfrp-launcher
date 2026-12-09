@@ -23,7 +23,7 @@ import android.view.animation.LinearInterpolator;
  */
 public final class SplashView extends View {
     private static final int BG_IN = 0xFF080D1E;
-    private static final int BG_OUT = 0xFF04060F;
+    private static final int BG_OUT = 0xFFF5F6F8;
     private static final int CYAN = 0xFF22E6FF;
     private static final int VIOLET = 0xFF9B6BFF;
 

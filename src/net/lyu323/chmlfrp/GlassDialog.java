@@ -51,7 +51,7 @@ public class GlassDialog extends Dialog implements DialogInterface {
         Window w = getWindow();
         if (w != null) {
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            w.setDimAmount(Ui.DARK ? 0.78f : 0.66f);
+            w.setDimAmount(0.36f);
             WindowManager.LayoutParams lp = w.getAttributes();
             lp.width = WindowManager.LayoutParams.MATCH_PARENT;
             lp.height = WindowManager.LayoutParams.MATCH_PARENT;
@@ -207,7 +207,7 @@ public class GlassDialog extends Dialog implements DialogInterface {
             LinearLayout body = new LinearLayout(c);
             body.setOrientation(LinearLayout.VERTICAL);
             // 可读性底：玻璃很透时给内容区加一层极淡的底，保证文字对比度
-            body.setBackground(Ui.round(Ui.alpha(Ui.DARK ? 0xFF0E1622 : 0xFFFFFFFF,
+            body.setBackground(Ui.round(Ui.alpha(Ui.DARK ? 0xFFFFFFFF : 0xFFFFFFFF,
                     glassAlpha(c) >= 0xE0 ? 0x5A : 0x78), 14, c));
             int bp = Ui.dp(c, 4);
             body.setPadding(bp, bp, bp, bp);
@@ -323,18 +323,13 @@ public class GlassDialog extends Dialog implements DialogInterface {
 
         private GradientDrawable cardBg(Context ctx) {
             int a = glassAlpha(ctx);
-            int base = Ui.DARK ? 0xFF121C28 : 0xFFFFFFFF;
-            if (Ui.GLASS) {
-                base = (Ui.CARD & 0x00FFFFFF) | 0xFF000000;
-                if (Ui.DARK) base = 0xFF101C2C;
-            }
-            int top = Ui.alpha(base, Math.min(0xF6, a + 0x14));
-            int bottom = Ui.alpha(base, a);
+            int base = 0xFFFFFFFF;
+            int top = 0xFFFFFFFF;
+            int bottom = 0xFFFFFFFF;
             GradientDrawable g = new GradientDrawable(
                     GradientDrawable.Orientation.TL_BR, new int[]{top, bottom});
-            g.setCornerRadius(Ui.dp(ctx, 26));
-            g.setStroke(Math.max(1, Ui.dp(ctx, 1)),
-                    Ui.DARK ? 0x66FFFFFF : Ui.alpha(Ui.BLUE, 0x55));
+            g.setCornerRadius(Ui.dp(ctx, 12));
+            g.setStroke(Math.max(1, Ui.dp(ctx, 1)), 0xFFE4E8EE);
             return g;
         }
 

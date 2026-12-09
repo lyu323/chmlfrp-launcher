@@ -1,3 +1,13 @@
+# ChmlFrp 启动器
+
+**v5.1.0 三仓库同步发版**：`unified-launcher` / `chmlfrp-launcher` / `cpolar-launcher` 三个仓库同时更新、同时出包。
+
+界面统一为系统原生浅色：白底大卡片、加大字号、加深文字、足留白、细线按钮、干净底栏。业务功能一个没删。
+
+版本：统一壳 5.1.0 · ChmlFrp 3.7.0 · Cpolar 1.8.0。签名沿用原证书，可直接覆盖升级。
+
+---
+
 # ChmlFrp 启动器 · Android 端 frpc 启动器
 
 第三方本地启动器：只在手机本地运行 `frpc` 内核，配合 ChmlFrp 官方面板使用。
@@ -135,8 +145,8 @@ bash build.sh
 
 ---
 
-## 已统一（v5.0.0）
+## 三仓库同步（v5.1.0）
 
-本单引擎仓库停止单独发版。ChmlFrp 与 Cpolar 两套控制台已合并到 **lyu323/unified-launcher**，包名 `net.lyu323.unified`，签名沿用原证书，可直接覆盖升级。
+本仓库继续独立发版，界面与主仓库同步。ChmlFrp 与 Cpolar 两套控制台已合并到 **lyu323/unified-launcher**，包名 `net.lyu323.unified`，签名沿用原证书，可直接覆盖升级。
 
-v5.0.0 起界面统一为系统原生浅色样式。历史版本与源码保留在本仓库，不再更新。
+v5.0.0 起界面统一为系统原生浅色样式。本次已同步更新。

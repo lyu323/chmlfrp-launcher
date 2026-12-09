@@ -46,10 +46,10 @@ public final class GlassDock {
     private GlassDock() {}
 
     // ---- Aurora 色板（与统一壳 Design / 各控制台 Ui 一致）----
-    private static final int GLASS_LINE = 0x33FFFFFF;
-    private static final int MINT       = 0xFF5EE6C4;
-    private static final int TEXT       = 0xFFEAF2FF;
-    private static final int FAINT      = 0xFF627A96;
+    private static final int GLASS_LINE = 0xFFE4E8EE;
+    private static final int MINT       = 0xFF3D6FD8;
+    private static final int TEXT       = 0xFF151A21;
+    private static final int FAINT      = 0xFF6B7482;
 
     /** dp → px。所有尺寸都走这里，不同分辨率不会变形。 */
     private static int dp(Context c, float v) {
@@ -100,11 +100,11 @@ public final class GlassDock {
 
         final GradientDrawable glass = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0xE62A3C52, 0xE6162436});
+                new int[]{0xFFFFFFFF, 0xFFFFFFFF});
         glass.setCornerRadius(dp(c, 28));
-        glass.setStroke(dp(c, 1), 0x66B9E8FF);
+        glass.setStroke(dp(c, 1), 0xFFE4E8EE);
         shell.setBackground(glass);
-        shell.setElevation(dp(c, 10));
+        shell.setElevation(0);
 
         if (inner != null) {
             inner.setBackground(null);
@@ -138,7 +138,7 @@ public final class GlassDock {
         final View hi = new View(c);
         final GradientDrawable hg = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x3AFFFFFF, 0x0AFFFFFF, 0x00000000});
+                new int[]{0x00000000, 0x00000000, 0x00000000});
         hg.setCornerRadii(new float[]{dp(c,28),dp(c,28),dp(c,28),dp(c,28),0,0,0,0});
         hi.setBackground(hg);
         dock.addView(hi, new FrameLayout.LayoutParams(
@@ -148,7 +148,7 @@ public final class GlassDock {
         final View lo = new View(c);
         final GradientDrawable lg = new GradientDrawable(
                 GradientDrawable.Orientation.BOTTOM_TOP,
-                new int[]{0x1A6EE6FF, 0x00000000});
+                new int[]{0x00000000, 0x00000000});
         lo.setBackground(lg);
         dock.addView(lo, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(c, 10), Gravity.BOTTOM));
@@ -158,18 +158,18 @@ public final class GlassDock {
             final Button plus = new Button(c);
             plus.setText("＋");
             plus.setTextSize(17);
-            plus.setTextColor(0xFF08131C);
+            plus.setTextColor(0xFF3D6FD8);
             plus.setAllCaps(false);
             GradientDrawable pg = new GradientDrawable(
                     GradientDrawable.Orientation.TL_BR,
-                    new int[]{0xFF7CF3D6, MINT});
+                    new int[]{0xFFE9EFFB, MINT});
             pg.setCornerRadius(dp(c, 22));
-            pg.setStroke(dp(c, 2), 0x99FFFFFF);
+            pg.setStroke(dp(c, 2), 0xFFE4E8EE);
             plus.setBackground(pg);
             plus.setPadding(0, 0, 0, dp(c, 2));
             FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(
-                    dp(c, 40), dp(c, 40), Gravity.CENTER_HORIZONTAL | Gravity.TOP);
-            plp.topMargin = -dp(c, 20);
+                    dp(c, 40), dp(c, 40), Gravity.CENTER_HORIZONTAL | Gravity.CENTER_VERTICAL);
+            plp.topMargin = 0;
             dock.addView(plus, plp);
             plus.bringToFront();
             plus.setElevation(dp(c, 8));
@@ -186,9 +186,9 @@ public final class GlassDock {
     public static GradientDrawable selectedPill(Context c) {
         GradientDrawable g = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0xFF4A6180, 0xFF2E4159});
+                new int[]{0xFFE9EFFB, 0xFFE9EFFB});
         g.setCornerRadius(dp(c, 14));
-        g.setStroke(dp(c, 1), 0x55B9E8FF);
+        g.setStroke(0, 0x00000000);
         return g;
     }
 
@@ -212,7 +212,7 @@ public final class GlassDock {
                     it.setTextColor(TEXT);
                     it.setPadding(dp(c, 10), dp(c, 13), dp(c, 10), dp(c, 13));
                     GradientDrawable row = new GradientDrawable();
-                    row.setColor(0x00182638); row.setCornerRadius(dp(c, 12));
+                    row.setColor(0xFFE9EFFB); row.setCornerRadius(dp(c, 12));
                     it.setBackground(row);
                     it.setOnClickListener(new View.OnClickListener() {
                         @Override public void onClick(View v) {
@@ -241,15 +241,15 @@ public final class GlassDock {
     /** 弹窗统一铺深色玻璃底，浅色系统主题下文字也清晰。 */
     private static void GradientDialogBg(View box, Context c) {
         GradientDrawable g = new GradientDrawable();
-        g.setColor(0xFF0E1622);
+        g.setColor(0xFFFFFFFF);
         g.setCornerRadius(dp(c, 20));
-        g.setStroke(dp(c, 1), 0x335EE6C4);
+        g.setStroke(dp(c, 1), 0xFFE4E8EE);
         box.setBackground(g);
     }
     private static void styleDialog(final AlertDialog dlg) {
         if (dlg == null || dlg.getWindow() == null) return;
         dlg.getWindow().setBackgroundDrawable(
-                new android.graphics.drawable.ColorDrawable(0xFF0E1622));
+                new android.graphics.drawable.ColorDrawable(0xFFFFFFFF));
         dlg.getWindow().setDimAmount(0.72f);
         dlg.getWindow().getDecorView().post(new Runnable() {
             @Override public void run() {

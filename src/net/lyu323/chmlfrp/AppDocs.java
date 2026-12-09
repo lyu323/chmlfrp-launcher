@@ -119,19 +119,19 @@ public final class AppDocs {
         LinearLayout box = new LinearLayout(c);
         box.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFF0E1622); bg.setCornerRadius(dp(c, 20));
-        bg.setStroke(1, 0x335EE6C4);
+        bg.setColor(0xFFFFFFFF); bg.setCornerRadius(dp(c, 20));
+        bg.setStroke(1, 0xFFE4E8EE);
         box.setBackground(bg);
         box.setPadding(dp(c, 18), dp(c, 16), dp(c, 18), dp(c, 12));
 
         TextView h = new TextView(c);
         h.setText("📖  文档详情");
-        h.setTextSize(18); h.setTextColor(0xFFEAF2FF);
+        h.setTextSize(18); h.setTextColor(0xFF151A21);
         h.setTypeface(null, Typeface.BOLD);
         box.addView(h);
         TextView sub = new TextView(c);
         sub.setText(APP + "  v" + VER + " · 全部说明一处看，设置页不再堆长文");
-        sub.setTextSize(10.5f); sub.setTextColor(0xFF627A96);
+        sub.setTextSize(12f); sub.setTextColor(0xFF6B7482);
         sub.setPadding(0, dp(c, 3), 0, dp(c, 10));
         box.addView(sub);
 
@@ -147,7 +147,7 @@ public final class AppDocs {
             final int k = i;
             TextView chip = new TextView(c);
             chip.setText("   " + sec[i][0]);
-            chip.setTextSize(12); chip.setTextColor(0xFF5EE6C4);
+            chip.setTextSize(12); chip.setTextColor(0xFF3D6FD8);
             chip.setPadding(dp(c, 8), dp(c, 6), dp(c, 8), dp(c, 6));
             GradientDrawable g = new GradientDrawable();
             g.setColor(0x182A3C52); g.setCornerRadius(dp(c, 10));
@@ -173,7 +173,7 @@ public final class AppDocs {
         for (int i = 1; i < sec.length; i++) {
             TextView title = new TextView(c);
             title.setText("▍ " + sec[i][0]);
-            title.setTextSize(14); title.setTextColor(0xFF5EE6C4);
+            title.setTextSize(14); title.setTextColor(0xFF3D6FD8);
             title.setTypeface(null, Typeface.BOLD);
             title.setPadding(0, dp(c, 16), 0, dp(c, 5));
             body.addView(title);
@@ -205,13 +205,13 @@ public final class AppDocs {
     public static TextView entry(final Context c) {
         TextView t = new TextView(c);
         t.setText("  📖  文档详情（使用说明 / 更新记录 / 免责 / 常见问题）   ›");
-        t.setTextSize(13.5f); t.setTextColor(0xFFEAF2FF);
+        t.setTextSize(13.5f); t.setTextColor(0xFF151A21);
         t.setPadding(dp(c, 10), dp(c, 13), dp(c, 10), dp(c, 13));
         GradientDrawable g = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                new int[]{0xE62A3C52, 0xE6162436});
+                new int[]{0xFFFFFFFF, 0xFFFFFFFF});
         g.setCornerRadius(dp(c, 14));
-        g.setStroke(1, 0x335EE6C4);
+        g.setStroke(1, 0xFFE4E8EE);
         t.setBackground(g);
         t.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { AppDocs.show(c); }
