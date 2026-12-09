@@ -163,6 +163,10 @@ public class FrpService extends Service {
             return START_NOT_STICKY;
         }
         if (ACTION_STOP.equals(action)) {
+            // v6.5 stop-fg guard：万一上层误用 startForegroundService 发来 STOP，
+            // 先满足 5 秒前台契约再收掉通知，避免系统抛
+            // ForegroundServiceDidNotStartException 直接杀进程。
+            try { startForeground(1, buildNotification()); } catch (Throwable ignored) {}
             epoch++;
             userStopped = true;
             want(this, false);

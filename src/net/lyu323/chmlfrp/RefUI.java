@@ -33,19 +33,68 @@ import java.util.Locale;
  */
 public final class RefUI {
 
-    // ===== 色板：完全按参考图取色 =====
-    static final int BG      = 0xFFF2F4F8;   // 浅灰底
-    static final int CARD    = 0xFFFFFFFF;   // 纯白卡
-    static final int TEXT     = 0xFF1B1E24;   // 近黑主文字
-    static final int SUB      = 0xFF6C7480;   // 中灰次要文字
-    static final int BLUE     = 0xFF2F6BED;   // 主蓝
-    static final int BLUE_DK  = 0xFF2559C9;
-    static final int SOFT     = 0xFFDCE7FB;   // 选中胶囊 / 启动按钮
-    static final int SOFT2    = 0xFFE9EFFB;   // INFO 徽章 / 浅蓝条
-    static final int GREY     = 0xFFEFF1F5;   // 搜索框 / 图标底
-    static final int LINE     = 0xFFE9ECF1;   // 分割线
-    static final int GREEN    = 0xFF8ED3AC;   // 负载进度条
-    static final int SW_OFF   = 0xFFDDE1E8;   // 开关关态轨道
+    // ===== v6.5 色板：收敛饱和度、去掉渐变感；可在构造时按主题/强调色重算 =====
+    static int BG      = 0xFFF4F6F9;
+    static int CARD    = 0xFFFFFFFF;
+    static int TEXT     = 0xFF1C222C;
+    static int SUB      = 0xFF78828F;
+    static int BLUE     = 0xFF3568D4;   // 默认强调色（更克制的蓝）
+    static int BLUE_DK  = 0xFF2A55B4;
+    static int SOFT     = 0xFFF3F7FE;   // 用户卡底：近白，不再整块艳蓝
+    static int SOFT_SEL = 0xFFDCE7FB;   // 选中胶囊 / 启动按钮
+    static int SOFT2    = 0xFFEEF3FC;   // 徽章 / 浅条
+    static int GREY     = 0xFFF2F4F8;
+    static int LINE     = 0xFFE9EDF2;
+    static int GREEN    = 0xFF8FCBA9;
+    static int SW_OFF   = 0xFFDCE1E8;
+
+    static final int[] ACCENTS = {
+        0xFF3568D4, 0xFF2E9E6B, 0xFF1E97A6, 0xFF4A5FCB,
+        0xFF7A55D0, 0xFFD2832C, 0xFFCC4A5A, 0xFFBE4488
+    };
+
+    private static int mixWhite(int c, float wr) {
+        int r = (int) (((c >> 16) & 255) * (1 - wr) + 255 * wr);
+        int g = (int) (((c >> 8) & 255) * (1 - wr) + 255 * wr);
+        int b = (int) ((c & 255) * (1 - wr) + 255 * wr);
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
+    }
+    private static int darken(int c, float f) {
+        int r = (int) (((c >> 16) & 255) * f);
+        int g = (int) (((c >> 8) & 255) * f);
+        int b = (int) ((c & 255) * f);
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
+    }
+
+    /** 主题模式 0=跟随系统 1=浅色 2=深色；强调色 0..7。设置页改动后立即重画。 */
+    static void applyTheme(Activity a) {
+        android.content.SharedPreferences p =
+                a.getSharedPreferences("launcher_ui", Context.MODE_PRIVATE);
+        int mode = p.getInt("themeMode", 0);
+        int idx = p.getInt("accentIdx", 0);
+        if (idx < 0 || idx >= ACCENTS.length) idx = 0;
+        BLUE = ACCENTS[idx];
+        BLUE_DK = darken(BLUE, 0.82f);
+        boolean dark = mode == 2;
+        if (mode == 0) {
+            int m = a.getResources().getConfiguration().uiMode
+                    & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+            dark = (m == android.content.res.Configuration.UI_MODE_NIGHT_YES);
+        }
+        if (dark) {
+            BG = 0xFF151A22; CARD = 0xFF1F2631; TEXT = 0xFFEDF1F7;
+            SUB = 0xFF98A4B3; LINE = 0xFF2C3542; GREY = 0xFF252D39;
+            SOFT = 0xFF212A36; SOFT_SEL = 0xFF2E3B52; SOFT2 = 0xFF293344;
+            GREEN = 0xFF4E8F6E; SW_OFF = 0xFF3B4452;
+        } else {
+            BG = 0xFFF4F6F9; CARD = 0xFFFFFFFF; TEXT = 0xFF1C222C;
+            SUB = 0xFF78828F; LINE = 0xFFE9EDF2; GREY = 0xFFF2F4F8;
+            SOFT = mixWhite(BLUE, 0.95f);
+            SOFT_SEL = mixWhite(BLUE, 0.86f);
+            SOFT2 = mixWhite(BLUE, 0.93f);
+            GREEN = 0xFF8FCBA9; SW_OFF = 0xFFDCE1E8;
+        }
+    }
 
     static int dp(Context c, float v) {
         return (int) (v * c.getResources().getDisplayMetrics().density + 0.5f);
@@ -72,6 +121,8 @@ public final class RefUI {
         // v6.2.0：只展示官方 /userinfo 真实返回的字段，没有数据源的不编
         public boolean loggedIn = false;
         public String signText = "登录";
+        /** v6.5：登录/刷新/签到状态摘要（单行），不再混进「用户组」字段。 */
+        public String status = "";
         public String points = "", conns = "", up = "", down = "";
     }
     public static final class Data {
@@ -111,6 +162,8 @@ public final class RefUI {
         void onMenu(int page, int index, int item);
         void onNodeSelect(int index);
         void onLogTools();
+        /** v6.5：从设置/用户中心的分组入口直接打开历史功能（FeatureHub id）。 */
+        void onFeature(int id);
     }
 
     /** 统一白卡弹窗回调，避免再出现系统默认方块弹窗。 */
@@ -140,6 +193,7 @@ public final class RefUI {
 
     public RefUI(Activity activity, Data data, Actions actions) {
         a = activity; d = data; act = actions;
+        applyTheme(a);
         a.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(BG));
 
         root = new LinearLayout(a);
@@ -358,7 +412,7 @@ public final class RefUI {
         bottom.setPadding(0, dp(a, 16), 0, 0);
         TextView go = tv((t.running ? "■" : "▶") + "   " + (t.running ? "停止" : "启动"),
                 17, 0xFF2559C9, true);
-        go.setBackground(round(SOFT, 12));
+        go.setBackground(round(SOFT_SEL, 12));
         go.setPadding(dp(a, 22), dp(a, 11), dp(a, 22), dp(a, 11));
         go.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { act.onStart(idx); }
@@ -383,11 +437,11 @@ public final class RefUI {
                 new android.app.AlertDialog.Builder(a).create();
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(round(CARD, 18));
-        box.setPadding(dp(a, 20), dp(a, 18), dp(a, 20), dp(a, 12));
+        box.setBackground(round(CARD, 16));
+        box.setPadding(dp(a, 18), dp(a, 16), dp(a, 18), dp(a, 10));
         if (title != null && title.length() > 0) {
-            TextView h = tv(title, 17, TEXT, true);
-            h.setPadding(0, 0, 0, dp(a, 10));
+            TextView h = tv(title, 16, TEXT, true);
+            h.setPadding(0, 0, 0, dp(a, 9));
             box.addView(h);
         }
         ScrollView sc = new ScrollView(a);
@@ -397,6 +451,8 @@ public final class RefUI {
         if (dlg.getWindow() != null) {
             dlg.getWindow().setBackgroundDrawable(
                     new android.graphics.drawable.ColorDrawable(0x00000000));
+            // v6.5：遮罩由系统默认 0.32 收到 0.18，白卡更清透、不压内容
+            dlg.getWindow().setDimAmount(0.18f);
         }
         // v6.3.0：统一改成「居中卡片」，左右留 5% 边距，不再贴边铺满
         dlg.setOnShowListener(new android.content.DialogInterface.OnShowListener() {
@@ -429,7 +485,7 @@ public final class RefUI {
     }
 
     private TextView cardAction(String label, View.OnClickListener l) {
-        TextView t = tv(label, 16, BLUE, true);
+        TextView t = tv(label, 14, BLUE_DK, true);
         t.setGravity(Gravity.RIGHT);
         t.setPadding(dp(a, 18), dp(a, 14), dp(a, 4), dp(a, 8));
         t.setOnClickListener(l);
@@ -441,7 +497,7 @@ public final class RefUI {
         LinearLayout foot = new LinearLayout(a);
         foot.setOrientation(LinearLayout.HORIZONTAL);
         foot.setGravity(Gravity.CENTER_VERTICAL);
-        TextView cancel = tv(cancelLabel, 15, SUB, false);
+        TextView cancel = tv(cancelLabel, 14, SUB, false);
         cancel.setPadding(dp(a, 4), dp(a, 12), dp(a, 20), dp(a, 8));
         cancel.setTag(h.dlg);
         cancel.setOnClickListener(new View.OnClickListener() {
@@ -591,7 +647,7 @@ public final class RefUI {
 
     public void showConfirm(String title, String msg, final Runnable ok) {
         final AlertDialogHolder h = card(title);
-        TextView m = tv(msg, 14, SUB, false);
+        TextView m = tv(msg, 13, SUB, false);
         m.setPadding(0, 0, 0, dp(a, 8));
         m.setLineSpacing(dp(a, 3), 1f);
         h.box.addView(m);
@@ -610,7 +666,7 @@ public final class RefUI {
 
         LinearLayout wrap = new LinearLayout(a);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setBackground(round(CARD, 18));
+        wrap.setBackground(round(CARD, 16));
 
         LinearLayout list = new LinearLayout(a);
         list.setOrientation(LinearLayout.VERTICAL);
@@ -747,7 +803,7 @@ public final class RefUI {
     private LinearLayout statBig() {
         LinearLayout c = new LinearLayout(a);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(round(SOFT, 18));
+        c.setBackground(round(SOFT_SEL, 16));
         int p = dp(a, 16);
         c.setPadding(p, p, p, dp(a, 22));
         TextView tick = new TextView(a);
@@ -960,8 +1016,8 @@ public final class RefUI {
     private void buildAccount(LinearLayout b) {
         LinearLayout c = new LinearLayout(a);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(round(SOFT, 18));
-        c.setPadding(dp(a, 18), dp(a, 18), dp(a, 18), dp(a, 20));
+        c.setBackground(round(SOFT, 16));   // 近白底，不再整块艳蓝
+        c.setPadding(dp(a, 18), dp(a, 18), dp(a, 18), dp(a, 16));
 
         LinearLayout h = new LinearLayout(a);
         h.setOrientation(LinearLayout.HORIZONTAL);
@@ -977,8 +1033,8 @@ public final class RefUI {
         tx.addView(tv(d.account.name.length() > 0 ? d.account.name : "未登录",
                 23, TEXT, true));
         TextView mail = tv(d.account.loggedIn
-                        ? (d.account.group.length() > 0 ? d.account.group : "已登录")
-                        : "点此登录 / 管理本机账号", 15, SUB, false);
+                        ? (d.account.status.length() > 0 ? d.account.status : "已登录")
+                        : "点此登录 / 管理本机账号", 13, SUB, false);
         mail.setSingleLine(true);
         mail.setEllipsize(TextUtils.TruncateAt.END);
         tx.addView(mail);
@@ -997,7 +1053,7 @@ public final class RefUI {
         // 8 个格子全部对应官方 /userinfo 真实字段；取不到显示 —，不填假值
         String[][] rows = {
             {"用户名", dash(d.account.name), "用户 ID", dash(d.account.uid)},
-            {"用户组", dash(d.account.group), "积分", dash(d.account.points)},
+            {"用户组", shortVal(d.account.group), "积分", dash(d.account.points)},
             {"隧道数量", dash(d.account.tunnel), "当前连接", dash(d.account.conns)},
             {"累计上行", dash(d.account.up), "累计下行", dash(d.account.down)},
         };
@@ -1046,21 +1102,44 @@ public final class RefUI {
                     LinearLayout.LayoutParams.WRAP_CONTENT));
             LinearLayout barWrap = new LinearLayout(a);
             barWrap.setOrientation(LinearLayout.HORIZONTAL);
-            float w = d.daily[i] == 0 ? 100f : Math.max(8f, d.daily[i] * 100f / max);
+            // v6.5：0 值只留轨道不画填充，有值才按 max 真实比例
+            float w = d.daily[i] == 0 ? 0f : Math.max(6f, d.daily[i] * 100f / max);
             View bar = new View(a);
-            bar.setBackground(round(SOFT2, 6));
-            barWrap.addView(bar, new LinearLayout.LayoutParams(0, dp(a, 9), w));
+            bar.setBackground(round(BLUE, 5));
+            barWrap.addView(bar, new LinearLayout.LayoutParams(0, dp(a, 8), w));
             View rest = new View(a);
-            barWrap.addView(rest, new LinearLayout.LayoutParams(0, 1, 100f - w));
+            rest.setBackgroundColor(LINE);
+            barWrap.addView(rest, new LinearLayout.LayoutParams(0, dp(a, 1), 100f - w));
             r.addView(barWrap, new LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            TextView val = tv(fmtBytes(d.daily[i]), 15, TEXT, false);
+            TextView val = tv(fmtBytes(d.daily[i]), 13, TEXT, false);
             val.setGravity(Gravity.RIGHT);
-            r.addView(val, new LinearLayout.LayoutParams(dp(a, 62),
+            val.setSingleLine(true);
+            r.addView(val, new LinearLayout.LayoutParams(dp(a, 86),
                     LinearLayout.LayoutParams.WRAP_CONTENT));
             t.addView(r);
         }
         b.addView(t, lp(0, 10));
+
+        // ---- 账户与安全（参考架构；不填任何写死的假值） ----
+        b.addView(section("账户与安全"), lp(0, 16));
+        b.addView(featureGroup("",
+            new int[]{11, 14, 15, 16},
+            new String[]{"账户访问密钥", "登录方式与状态", "修改登录密码", "实名认证"},
+            new String[]{"令牌状态（脱敏）与有效期", "OAuth / 粘贴令牌 / 面板", "前往官方面板修改", "官方未返回该字段时显示 —"},
+            new int[]{44, 43, 55, 47}), lp(0, 4));
+        b.addView(featureGroup("",
+            new int[]{11, 15, 16},
+            new String[]{"流量收支明细", "SSL 证书管理", "状态详情"},
+            new String[]{"本机累计与近 7 天趋势 / 清零", "前往官方面板证书库", "双引擎登录与刷新状态全文"},
+            new int[]{63, 55, 43}), lp(0, 8));
+    }
+
+    /** 长状态文本不铺满格子：单行省略，点「状态详情」看全文。 */
+    private static String shortVal(String v) {
+        if (v == null) return "—";
+        String t = v.replace('\n', ' ').trim();
+        return t.length() > 16 ? t.substring(0, 16) + "…" : (t.length() == 0 ? "—" : t);
     }
 
     private View infoCell(String k, String v) {
@@ -1077,7 +1156,37 @@ public final class RefUI {
     // 页 4：设置
     // =================================================================
     private void buildSettings(LinearLayout b) {
-        b.addView(section("守护进程与保活"), lp(0, 8));
+        // ---- frpc 核心管理（参考架构；入口全部指向已有真实功能） ----
+        b.addView(section("frpc 核心管理"), lp(0, 6));
+        b.addView(featureGroup("",
+            new int[]{14, 11, 15, 16},
+            new String[]{"内核状态与版本", "引擎 / 版本自检", "检查 App 更新", "重新探测内核"},
+            new String[]{d.kernel, "内核 + 配置格式 + 本机 ABI", "按本仓库 Release 检查", "重新识别 INI / TOML 支持"},
+            new int[]{10, 10, 23, 11}), lp(0, 4));
+
+        // ---- 外观设置：主题模式分段 + 强调色圆点（真实写偏好并即时重画） ----
+        b.addView(section("外观设置"), lp(0, 14));
+        b.addView(themeCard(), lp(0, 4));
+        b.addView(accentCard(), lp(0, 8));
+
+        // ---- 应用更新 ----
+        b.addView(section("应用更新"), lp(0, 14));
+        b.addView(featureGroup("",
+            new int[]{16, 11},
+            new String[]{"当前版本与更新", "权限与保活体检"},
+            new String[]{"沿用原签名，可直接覆盖升级", "通知 / 电池优化 / 后台放行"},
+            new int[]{23, 25}), lp(0, 4));
+
+        // ---- 其他 ----
+        b.addView(section("其他"), lp(0, 14));
+        b.addView(featureGroup("",
+            new int[]{14, 15, 11, 16},
+            new String[]{"功能中心（全部历史功能）", "关于与文档", "隐私声明", "免责声明全文"},
+            new String[]{"一键自检 / 备份恢复 / 内置小站等", "使用流程与事实边界", "本机数据与权限清单", "第三方客户端与公网风险"},
+            new int[]{-1, 52, 50, 51}), lp(0, 4));
+
+        // ---- 以下为 v6.4 原有内容，一字不删 ----
+        b.addView(section("守护进程与保活"), lp(0, 14));
         int[] optIcons = {14, 11, 15, 16};
         String[][] opts = {
             {"", "自动启动守护进程", "恢复上次正在运行的隧道（默认关闭，不会一打开就启动）"},
@@ -1189,7 +1298,7 @@ public final class RefUI {
     private LinearLayout card() {
         LinearLayout l = new LinearLayout(a);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.setBackground(round(CARD, 18));
+        l.setBackground(round(CARD, 16));
         int p = dp(a, 16);
         l.setPadding(p, p, p, p);
         return l;
@@ -1260,9 +1369,50 @@ public final class RefUI {
     }
 
     private View section(String s) {
-        TextView t = tv(s, 16, BLUE, true);
-        t.setPadding(dp(a, 2), dp(a, 6), 0, dp(a, 8));
+        TextView t = tv(s, 15, BLUE_DK, false);
+        t.setPadding(dp(a, 2), dp(a, 10), 0, dp(a, 8));
         return t;
+    }
+
+    /** 参考架构里的「行入口」：线性图标 + 主标题 + 副标题 + 右侧箭头。 */
+    private View featureRow(int iconKind, String label, String sub, final int fid) {
+        LinearLayout r = new LinearLayout(a);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(dp(a, 16), dp(a, 14), dp(a, 14), dp(a, 14));
+        IconView ic = new IconView(a, iconKind);
+        ic.setColor(SUB);
+        r.addView(ic, new LinearLayout.LayoutParams(dp(a, 22), dp(a, 22)));
+        LinearLayout tx = new LinearLayout(a);
+        tx.setOrientation(LinearLayout.VERTICAL);
+        tx.setPadding(dp(a, 12), 0, dp(a, 8), 0);
+        tx.addView(tv(label, 15, TEXT, true));
+        if (sub != null && sub.length() > 0) {
+            TextView sb2 = tv(sub, 12, SUB, false);
+            sb2.setPadding(0, dp(a, 3), 0, 0);
+            sb2.setSingleLine(true);
+            sb2.setEllipsize(TextUtils.TruncateAt.END);
+            tx.addView(sb2);
+        }
+        r.addView(tx, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        r.addView(tv("›", 18, SUB, false));
+        r.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { act.onFeature(fid); }
+        });
+        return r;
+    }
+
+    /** 分组卡：若干行 + 细分割线，贴近系统原生设置观感。 */
+    private View featureGroup(String title, int[] icons, String[] labels,
+                              String[] subs, final int[] fids) {
+        LinearLayout c = card();
+        c.setPadding(0, 0, 0, 0);
+        for (int i = 0; i < labels.length; i++) {
+            c.addView(featureRow(icons[i], labels[i], subs[i], fids[i]));
+            if (i != labels.length - 1) c.addView(divider());
+        }
+        return c;
     }
 
     private View divider() {
@@ -1318,6 +1468,93 @@ public final class RefUI {
         g.setColor(fill);
         g.setShape(GradientDrawable.OVAL);
         return g;
+    }
+
+    /** 主题模式：跟随系统 / 浅色 / 深色，写偏好后即时重画。 */
+    private View themeCard() {
+        LinearLayout c = card();
+        c.setPadding(dp(a, 16), dp(a, 14), dp(a, 16), dp(a, 16));
+        c.addView(tv("主题模式", 15, TEXT, true));
+        final android.content.SharedPreferences p =
+                a.getSharedPreferences("launcher_ui", Context.MODE_PRIVATE);
+        final int cur = p.getInt("themeMode", 0);
+        final String[] names = {"跟随系统", "浅色", "深色"};
+        LinearLayout seg = new LinearLayout(a);
+        seg.setOrientation(LinearLayout.HORIZONTAL);
+        seg.setPadding(0, dp(a, 12), 0, 0);
+        for (int i = 0; i < 3; i++) {
+            final int w = i;
+            TextView t = tv(names[i], 14, cur == i ? BLUE_DK : SUB, cur == i);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(dp(a, 6), dp(a, 9), dp(a, 6), dp(a, 9));
+            t.setBackground(round(cur == i ? SOFT_SEL : GREY, 10));
+            t.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    p.edit().putInt("themeMode", w).apply();
+                    applyTheme(a);
+                    a.getWindow().setBackgroundDrawable(
+                            new android.graphics.drawable.ColorDrawable(BG));
+                    root.setBackgroundColor(BG);
+                    refresh();
+                }
+            });
+            LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) pp.leftMargin = dp(a, 6);
+            seg.addView(t, pp);
+        }
+        c.addView(seg);
+        return c;
+    }
+
+    /** 8 个强调色，点选后色板整体重算（不是装饰）。 */
+    private View accentCard() {
+        LinearLayout c = card();
+        c.setPadding(dp(a, 16), dp(a, 14), dp(a, 16), dp(a, 16));
+        c.addView(tv("强调色", 15, TEXT, true));
+        final android.content.SharedPreferences p =
+                a.getSharedPreferences("launcher_ui", Context.MODE_PRIVATE);
+        final int cur = p.getInt("accentIdx", 0);
+        for (int row = 0; row < 2; row++) {
+            LinearLayout lr = new LinearLayout(a);
+            lr.setOrientation(LinearLayout.HORIZONTAL);
+            lr.setPadding(0, dp(a, 10), 0, 0);
+            for (int col = 0; col < 4; col++) {
+                final int idx = row * 4 + col;
+                if (idx >= ACCENTS.length) continue;
+                View dot = new View(a);
+                dot.setBackground(circle(ACCENTS[idx]));
+                if (idx == cur) {
+                    android.graphics.drawable.GradientDrawable ring =
+                            new android.graphics.drawable.GradientDrawable();
+                    ring.setColor(0x00000000);
+                    ring.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+                    ring.setStroke(Math.max(2, dp(a, 2)), BLUE_DK);
+                    dot.setBackground(ring);
+                    View inner = new View(a);
+                    inner.setBackground(circle(ACCENTS[idx]));
+                    android.widget.FrameLayout fl = new android.widget.FrameLayout(a);
+                    fl.addView(inner, new android.widget.FrameLayout.LayoutParams(
+                            dp(a, 28), dp(a, 28), Gravity.CENTER));
+                    fl.setBackground(ring);
+                    dot = fl;
+                }
+                dot.setOnClickListener(new View.OnClickListener() {
+                    public void onClick(View v) {
+                        p.edit().putInt("accentIdx", idx).apply();
+                        applyTheme(a);
+                        root.setBackgroundColor(BG);
+                        refresh();
+                    }
+                });
+                LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(
+                        dp(a, 34), dp(a, 34));
+                pp.leftMargin = dp(a, 10);
+                lr.addView(dot, pp);
+            }
+            c.addView(lr);
+        }
+        return c;
     }
 
     private static String fmtBytes(long b) {

@@ -181,6 +181,18 @@ public class MainActivity extends Activity
 
     @Override public void onLogTools()     { ui.showMenu(2, -1); }
 
+    /** v6.5：设置页 / 用户中心分组入口 → 直接打开对应历史功能。 */
+    @Override public void onFeature(int id) {
+        if (id == -1) { bizShield(); return; }
+        if (id == 43 && data.account.status.length() > 0) {
+            ui.showInfo("登录与刷新状态", data.account.status, new Runnable() {
+                public void run() { copy("状态详情", data.account.status); toast("已复制"); }
+            });
+            return;
+        }
+        featureById(id, -1);
+    }
+
     @Override public void onCopyLog() {
         StringBuilder s = new StringBuilder();
         for (RefUI.LogItem it : data.logs)
@@ -370,7 +382,9 @@ public class MainActivity extends Activity
         ac.loggedIn = BizApi.loggedIn(this0());
         ac.name = BizApi.field(this0(), "uname");
         if (ac.name.length() == 0) ac.name = ac.loggedIn ? "已登录" : "未登录";
-        ac.group = BizApi.loginStatus(this0()).replace('\n', ' ');
+        // v6.5：用户组只放官方字段；整段登录/刷新状态改存 ac.status（单行省略显示）
+        ac.group = BizApi.field(this0(), "ugroup");
+        ac.status = BizApi.loginStatus(this0()).replace('\n', ' ').trim();
         ac.uid = BizApi.field(this0(), "uid");
         ac.points = BizApi.field(this0(), "upoints");
         ac.tunnel = BizApi.field(this0(), "utunnel");
@@ -397,7 +411,9 @@ public class MainActivity extends Activity
         if (t.running) {
             try { FrpService.want(this0(), false); } catch (Throwable ignored) {}
             s = new Intent(this0(), FrpService.class).setAction(FrpService.ACTION_STOP);
-            try { startService(s); } catch (Throwable e) { toast("停止失败：" + e.getMessage()); }
+            // v6.5：停止一律用 startService，避免 5 秒前台契约崩溃
+            try { startService(s); } catch (Throwable e) {
+                toast("停止失败：" + e.getMessage()); return false; }
         } else {
             try { FrpService.want(this0(), true); } catch (Throwable ignored) {}
             s = new Intent(this0(), FrpService.class).setAction(FrpService.ACTION_START);
@@ -407,8 +423,10 @@ public class MainActivity extends Activity
             try {
                 if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(s);
                 else startService(s);
-            } catch (Throwable e) { toast("启动失败：" + e.getMessage()); }
+            } catch (Throwable e) {
+                toast("启动失败：" + e.getMessage()); return false; }
         }
+    
         return true;
     }
 
