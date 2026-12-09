@@ -30,7 +30,7 @@ public final class UpdateChecker {
     private UpdateChecker() {}
 
     /** 本 App 对应的开源仓库（各连各的，不互相混用）。 */
-    public static final String REPO = "lyu323/unified-launcher";
+    public static final String REPO = "lyu323/chmlfrp-launcher";
     public static final String REPO_URL = "https://github.com/" + REPO;
     public static final String RELEASES_URL = REPO_URL + "/releases";
     public static final String LATEST_URL = RELEASES_URL + "/latest";
@@ -45,7 +45,7 @@ public final class UpdateChecker {
     public static final String OTHER_REPO_URL = "https://github.com/" + OTHER_REPO;
 
     /** 当前版本，必须与 AndroidManifest.xml / build.sh 的 versionName 一致。 */
-    public static final String APP_VERSION = "3.9.0";
+    public static final String APP_VERSION = "3.11.0";
 
     public static final class Info {
         public boolean ok = false;          // 请求与解析是否成功

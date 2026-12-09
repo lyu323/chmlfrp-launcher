@@ -9,14 +9,14 @@ import android.net.Uri;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * v6.2.0：历史版本真实业务封装。
- * 所有网络调用只在后台线程执行；结果写进本机缓存，UI 只读缓存。
- * 不编造接口：ChmlFrp 用官方 v2 /tunnel /userinfo /tunnel_config + OAuth PKCE，
- * Cpolar 用本机 4040 接口与官方面板；没有数据源的字段一律留空，不填假值。
+ * v6.3.0 真实业务层：历史 v5.1.0 接口逐条接回，全部网络调用在后台线程。
+ * 没有官方数据源的字段一律留空，绝不写死示例值。
  */
 public final class BizApi {
     private BizApi() {}
@@ -25,22 +25,24 @@ public final class BizApi {
         return c.getSharedPreferences("launcher_biz", Context.MODE_PRIVATE);
     }
 
-    public static String field(Context c, String key) {
-        return biz(c).getString(key, "");
+    public static String field(Context c, String k) { return biz(c).getString(k, ""); }
+    public static void put(Context c, String k, String v) {
+        biz(c).edit().putString(k, v == null ? "" : v).apply();
     }
-
-    public static void note(Context c, String msg) {
-        biz(c).edit().putString("pullMsg", msg)
-                .putLong("pullAt", System.currentTimeMillis()).apply();
-    }
-
     public static String noteText(Context c) {
         return biz(c).getString("pullMsg", "尚未刷新");
     }
+    public static void note(Context c, String m) {
+        biz(c).edit().putString("pullMsg", m)
+                .putLong("pullAt", System.currentTimeMillis()).apply();
+    }
 
     public static boolean loggedIn(Context c) { return Session.loggedIn(c); }
-
     public static String token(Context c) { return Session.token(c); }
+
+    public static String loginStatus(Context c) {
+        return "ChmlFrp：" + (Session.loggedIn(c) ? "已登录" : "未登录") + " · " + Session.expiryLabel(c) + "\n上次刷新：" + noteText(c);
+    }
 
     public static void startOAuth(Activity a) { 
         try {
@@ -55,95 +57,86 @@ public final class BizApi {
         } }
 
     public static boolean onCallback(Context c, String code, String state) { 
-        String saved = biz(c).getString("state", "");
-        if (state == null || !state.equals(saved)) return false;
-        String verifier = biz(c).getString("verifier", "");
+        if (state == null || !state.equals(biz(c).getString("state", ""))) return false;
         try {
-            String r = Net.exchangeCode(code, verifier);
+            String r = Net.exchangeCode(code, biz(c).getString("verifier", ""));
             JSONObject o = new JSONObject(r);
-            String at = o.optString("access_token", "");
-            if (at.length() == 0) return false;
+            if (o.optString("access_token", "").length() == 0) return false;
             Session.save(c, o);
             biz(c).edit().putBoolean("loggedIn", true).apply();
             return true;
         } catch (Exception e) { return false; } }
 
-    /** 一次刷新：登录续期 + 隧道列表 + 用户信息 + 签到状态 + 流量采样。返回一句人话。 */
+    public static int accountCount(Context c) { return biz(c).getInt("accounts", 0); }
+    /** 设置页五个开关与真实 SharedPreferences 同源，避免 UI 写 A / 读 B。 */
+    public static boolean sw(Context c, int i) {
+        android.content.SharedPreferences r = c.getSharedPreferences("chmlfrp", Context.MODE_PRIVATE);
+        switch (i) {
+            case 0: return r.getBoolean("autoResume", false);
+            case 1: return r.getBoolean("autostart", false);
+            case 2: return r.getBoolean("wakeLock", false);
+            case 3: return r.getBoolean("wifiLock", false);
+            case 5: return r.getBoolean("autoUpdate", true);
+            default: return false;
+        }
+    }
+
+    /** 一次刷新：续期 + 隧道 + 用户信息 + 签到 + 本机状态 + 流量采样。 */
     public static String pullAll(Context c) throws Exception { 
         Session.ensure(c);
         String t = Session.token(c);
-        if (t.length() == 0) {
-            clearUser(c);
-            return "未登录：点用户卡登录后再刷新";
-        }
-        StringBuilder msg = new StringBuilder();
+        if (t.length() == 0) { clearUser(c); return "未登录：点用户卡登录后再刷新"; }
         biz(c).edit().putBoolean("loggedIn", true).apply();
-        // 1) 官方 v2 隧道列表
+        StringBuilder m = new StringBuilder();
         int n = 0;
         try {
             String r = Net.request(Net.API + "tunnel", t, null);
             TunnelStore.save(c, r);
             n = TunnelStore.load(c).size();
-            msg.append("隧道 ").append(n).append(" 条");
-        } catch (Exception e) {
-            msg.append("隧道拉取失败：").append(e.getMessage());
-        }
-        // 2) 官方 v2 用户信息（真实字段，缺的不编）
+            m.append("隧道 ").append(n).append(" 条");
+        } catch (Exception e) { m.append("隧道拉取失败：").append(e.getMessage()); }
         try {
             Sign.User u = Sign.userInfo(t);
-            put(c, "uname", u.name);
-            put(c, "uid", u.id);
-            put(c, "ugroup", u.group);
+            put(c, "uname", u.name); put(c, "uid", u.id); put(c, "ugroup", u.group);
             put(c, "upoints", String.valueOf(u.integral));
             put(c, "utunnel", u.tunnels + " / " + u.tunnelMax);
             put(c, "uconns", String.valueOf(u.conns));
-            put(c, "uup", DailyUsage.fmt(u.up));
-            put(c, "udown", DailyUsage.fmt(u.down));
-            put(c, "uterm", u.term);
-            put(c, "umail", "");
+            put(c, "uup", DailyUsage.fmt(u.up)); put(c, "udown", DailyUsage.fmt(u.down));
             Sign.recordPoints(c, u.integral);
-            msg.append(" · 用户 ").append(u.name.length() > 0 ? u.name : u.id);
-        } catch (Exception e) {
-            msg.append(" · 用户信息未取得");
-        }
-        // 3) 签到状态：v1 域名未公开，按历史实现探测；取不到就明确标注
+            m.append(" · 用户 ").append(u.name.length() > 0 ? u.name : u.id);
+        } catch (Exception e) { m.append(" · 用户信息未取得"); }
         try {
-            String uid = field(c, "uid");
-            String base = Sign.probeBase(t, uid, field(c, "signV1Base"));
+            String base = Sign.probeBase(t, field(c, "uid"), field(c, "signV1Base"));
             if (base.length() > 0) {
                 put(c, "signV1Base", base);
-                Sign.Status s = Sign.signInfo(c, t, uid);
+                Sign.Status s = Sign.signInfo(c, t, field(c, "uid"));
                 biz(c).edit().putBoolean("signToday", s.ok && s.today)
                         .putString("signPoints", String.valueOf(s.points))
                         .putString("signLast", s.last).apply();
-                msg.append(s.ok ? (s.today ? " · 今日已签到" : " · 今日未签到") : " · 签到状态未取得");
+                m.append(s.ok ? (s.today ? " · 今日已签到" : " · 今日未签到")
+                              : " · 签到状态未取得");
             } else {
                 biz(c).edit().putBoolean("signToday", false).apply();
-                msg.append(" · 签到接口未探测到（面板需验证码）");
+                m.append(" · 签到接口未探测到");
             }
-        } catch (Exception e) {
-            msg.append(" · 签到状态未取得");
-        }
+        } catch (Exception e) { m.append(" · 签到状态未取得"); }
         biz(c).edit().putInt("accounts", AccountStore.list(c).size()).apply();
-        put(c, "pullMsg", msg.toString());
-        return msg.toString(); }
+        note(c, m.toString());
+        return m.toString(); }
 
-    /** 拉取指定节点/隧道的合并配置，写回当前配置。 */
     public static String pullConfig(Context c, String node, String names) throws Exception { 
         String t = Session.token(c);
         if (t.length() == 0) return "请先登录";
-        if (node == null || node.length() == 0) return "请先在节点页选一个节点";
+        if (node == null || node.length() == 0) return "请先选节点";
         String body = Net.request(Net.configUrl(node, names), t, null);
         JSONObject o = new JSONObject(body);
-        if (o.optInt("code", -1) != 200)
-            return "API：" + o.optString("msg", body);
+        if (o.optInt("code", -1) != 200) return "API：" + o.optString("msg", body);
         String cfg = o.optString("data", "");
         if (cfg.length() == 0) return "接口返回配置为空";
         Config.write(c, Config.DEFAULT, cfg);
         return "已拉取并保存 " + Config.proxyCount(cfg) + " 条隧道配置"; }
 
     public static void saveCurrentAccount(Context c) { AccountStore.saveCurrent(c, ""); }
-
     public static String[] accountLabels(Context c) { 
         List<AccountStore.A> l = AccountStore.list(c);
         String[] out = new String[l.size() + 1];
@@ -155,38 +148,21 @@ public final class BizApi {
         out[l.size()] = "退出登录";
         biz(c).edit().putInt("accounts", l.size()).apply();
         return out; }
-
     public static void switchAccount(Context c, int i) { AccountStore.switchTo(c, i); }
+    public static void logout(Context c) { Session.clear(c); clearUser(c); }
 
-    public static void logout(Context c) { 
-        Session.clear(c);
-        clearUser(c); }
-
-    public static boolean signToday(Context c) {
-        return biz(c).getBoolean("signToday", false);
-    }
-
+    public static boolean signToday(Context c) { return biz(c).getBoolean("signToday", false); }
     public static String signSummary(Context c) { 
         if (!loggedIn(c)) return "未登录";
         boolean today = signToday(c);
-        String pts = field(c, "signPoints");
-        String last = field(c, "signLast");
+        String pts = field(c, "signPoints"), last = field(c, "signLast");
         return (today ? "今日已签到" : "今日未签到")
                 + (pts.length() > 0 ? " · 积分 " + pts : "")
                 + (last.length() > 0 ? " · 上次 " + last : ""); }
-
     public static void openSign(Activity a) { 
         try { a.startActivity(new Intent(Intent.ACTION_VIEW, Sign.panelUri())); }
-        catch (Exception e) {
-            android.widget.Toast.makeText(a, "无法打开签到面板",
-                    android.widget.Toast.LENGTH_SHORT).show();
-        } }
+        catch (Exception ignored) {} }
 
-    public static int accountCount(Context c) {
-        return biz(c).getInt("accounts", 0);
-    }
-
-    /** 采样真实累计流量并返回最近 7 天增量。 */
     public static long[] last7(Context c) {
         try {
             long[] g = Traffic.grandTotal();
@@ -194,15 +170,93 @@ public final class BizApi {
         } catch (Throwable ignored) {}
         return DailyUsage.last7(c);
     }
-
     public static String[] last7Dates() { return DailyUsage.last7Dates(); }
-
     public static String fmt(long b) { return DailyUsage.fmt(b); }
 
-    // ---- 内部小工具 ----
-    static void put(Context c, String k, String v) {
-        biz(c).edit().putString(k, v == null ? "" : v).apply();
+    // ------------------------------------------------------------------
+    // v6.3.0 新增：真预检 / 真测速 / 自动更新 / 双引擎账号
+    // ------------------------------------------------------------------
+
+    /** 完整启动前预检（对齐历史 preflight）：内核、格式、节点连通、守护策略。 */
+    public static String preflight(Context c) {
+        StringBuilder b = new StringBuilder();
+        try {
+            String text = Config.readCurrent(c);
+            String[] sv = Config.server(Config.readCurrent(c));
+            b.append("配置非空：").append(text.trim().length() > 0 ? "✓" : "✗ 请先拉取配置").append('\n');
+            b.append("节点地址：").append(sv[0].length() > 0 ? sv[0] + ":" + sv[1] : "未解析到").append('\n');
+            b.append("内核：").append(Kernel.cached() == null ? "内置核心" : Kernel.cached().typeLabel()).append('\n');
+            b.append("格式兼容：").append(Kernel.cached() == null || Kernel.cached().configCompatible(Config.readCurrent(c)) ? "✓" : "✗").append('\n');
+            b.append("守护重连：").append(c.getSharedPreferences("chmlfrp", 0).getBoolean("watchdog", true) ? "开启" : "关闭").append('\n');
+            if (sv[0].length() > 0) {
+                String[] r = probe(sv[0], sv[1]);
+                b.append("节点连通：").append("true".equals(r[0]) ? "✓ " : "✗ ").append(r[1]).append('\n');
+            } else {
+                b.append("节点连通：✗ 配置里没有 server_addr\n");
+            }
+            b.append("\n说明：以上为本机真实探测，不代表官方服务端状态。");
+        } catch (Throwable e) {
+            b.append("预检失败：").append(e.getMessage());
+        }
+        return b.toString();
     }
+
+    private static String[] probe(String host, String port) {
+        Socket s = new Socket();
+        try {
+            int p = Integer.parseInt(port);
+            long t = System.currentTimeMillis();
+            s.connect(new InetSocketAddress(host, p), 3000);
+            return new String[]{"true", host + ":" + p + " 可达 · "
+                    + (System.currentTimeMillis() - t) + " ms"};
+        } catch (Exception e) {
+            return new String[]{"false", host + ":" + port + " 不可达 · "
+                    + e.getClass().getSimpleName()};
+        } finally { try { s.close(); } catch (Exception ignored) {} }
+    }
+
+    /** 真 TCP 测速：从当前配置解析节点地址，不再请求 API 根路径假装测速。 */
+    public static String probeNode(Context c) {
+        try {
+            String[] sv = Config.server(Config.readCurrent(c));
+            if (sv[0].length() == 0)
+                return "未解析到节点地址，请先拉取配置";
+            String[] r = probe(sv[0], sv[1]);
+            return ("true".equals(r[0]) ? "✓ " : "✗ ") + r[1];
+        } catch (Throwable e) { return "测速失败：" + e.getMessage(); }
+    }
+
+    public interface UpdateUi { void showUpdate(String title, String msg, String url); }
+
+    /** 6 小时节流；有新版才回调，无新版完全静默。对齐历史 autoCheckUpdate。 */
+    public static void autoCheckUpdate(final Activity a) {
+        SharedPreferences r = a.getSharedPreferences("chmlfrp", Context.MODE_PRIVATE);
+        if (!r.getBoolean("autoUpdate", true)) return;
+        long last = r.getLong("autoUpdateAt", 0L);
+        if (System.currentTimeMillis() - last < 6L * 3600 * 1000) return;
+        r.edit().putLong("autoUpdateAt", System.currentTimeMillis()).apply();
+        new Thread(new Runnable() {
+            public void run() {
+                try {
+                    final UpdateChecker.Info in = UpdateChecker.parse(
+                            UpdateChecker.fetch(), UpdateChecker.APP_VERSION);
+                    if (in == null || !in.ok || !in.newer) return;
+                    if (in.tag.equals(biz(a).getString("updatePromptedTag", ""))) return;
+                    biz(a).edit().putString("updatePromptedTag", in.tag).apply();
+                    a.runOnUiThread(new Runnable() {
+                        public void run() {
+                            UpdateUi u = (a instanceof UpdateUi) ? (UpdateUi) a : null;
+                            String msg = "发现新版本 " + in.tag + "（当前 "
+                                    + UpdateChecker.APP_VERSION + "）\n\n"
+                                    + UpdateChecker.plain(in.body);
+                            if (u != null) u.showUpdate("检查更新", msg, in.htmlUrl);
+                        }
+                    });
+                } catch (Throwable ignored) {}
+            }
+        }).start();
+    }
+
     static void clearUser(Context c) {
         biz(c).edit().putBoolean("loggedIn", false)
                 .putString("uname", "").putString("uid", "").putString("ugroup", "")
@@ -210,4 +264,6 @@ public final class BizApi {
                 .putString("uconns", "").putString("uup", "").putString("udown", "")
                 .putBoolean("signToday", false).apply();
     }
+
+
 }

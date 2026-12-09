@@ -100,7 +100,7 @@ public final class Perm {
                 ignoring ? "长时后台运行的基础已就绪。"
                         : "这是上一轮适配度唯一扣分的那项。点一下系统弹框就能补上，"
                           + "不用再去设置里翻列表。",
-                ignoring ? "✓" : "⚡", ignoring ? 0 : 1, ignoring, false);
+                ignoring ? "✓" : "!", ignoring ? 0 : 1, ignoring, false);
         bat.action = new Runnable() {
             @Override public void run() { requestBatteryWhitelist(a); }
         };

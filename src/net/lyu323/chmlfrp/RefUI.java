@@ -58,7 +58,7 @@ public final class RefUI {
         public boolean running = false;
     }
     public static final class Node {
-        public String id = "", name = "", status = "在线", proto = "TCP / UDP";
+        public String id = "", name = "", status = "在线", proto = "";
         public String uptime = "", traffic = "";
         public int tunnels = 0, conns = 0, load = 0;
     }
@@ -177,7 +177,7 @@ public final class RefUI {
             s.setHorizontalScrollBarEnabled(false);
             LinearLayout b = new LinearLayout(a);
             b.setOrientation(LinearLayout.VERTICAL);
-            b.setPadding(dp(a, 16), dp(a, 6), dp(a, 16), dp(a, 96));
+            b.setPadding(dp(a, 16), dp(a, 6), dp(a, 16), dp(a, 150));
             s.addView(b, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -331,19 +331,22 @@ public final class RefUI {
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         c.addView(head);
 
-        TextView node = tv("节点：" + t.node + "  ①", 16, TEXT, false);
+        TextView node = tv("节点：" + (t.node.length() > 0 ? t.node : "—"), 16, TEXT, false);
         node.setPadding(0, dp(a, 16), 0, 0);
         c.addView(node);
 
-        if (t.domain.length() > 0) {
-            final TextView link = tv("⧉  " + t.domain, 16, 0xFF3A4A66, false);
+        final TextView link = tv(t.domain.length() > 0
+                        ? "⧉  " + t.domain : "⧉  连接地址：—（点此刷新或拉取配置）",
+                15, t.domain.length() > 0 ? 0xFF3A4A66 : 0xFF8A93A0, false);
+        if (t.domain.length() > 0)
             link.setPaintFlags(link.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG);
-            link.setPadding(0, dp(a, 8), 0, 0);
-            link.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) { act.onMenu(0, idx, -2); }
-            });
-            c.addView(link);
-        }
+        link.setPadding(0, dp(a, 8), 0, 0);
+        link.setSingleLine(true);
+        link.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        link.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { act.onMenu(0, idx, -2); }
+        });
+        c.addView(link);
 
         // 底部：启动/停止按钮 + 三点（业务菜单）
         LinearLayout bottom = new LinearLayout(a);
@@ -392,6 +395,18 @@ public final class RefUI {
             dlg.getWindow().setBackgroundDrawable(
                     new android.graphics.drawable.ColorDrawable(0x00000000));
         }
+        // v6.3.0：统一改成「居中卡片」，左右留 5% 边距，不再贴边铺满
+        dlg.setOnShowListener(new android.content.DialogInterface.OnShowListener() {
+            public void onShow(android.content.DialogInterface di) {
+                android.view.Window w = dlg.getWindow();
+                if (w == null) return;
+                int sw = a.getResources().getDisplayMetrics().widthPixels;
+                w.setLayout((int) (sw * 0.90f),
+                        android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+                w.setBackgroundDrawable(
+                        new android.graphics.drawable.ColorDrawable(0x00000000));
+            }
+        });
         return new AlertDialogHolder(dlg, box);
     }
 
@@ -508,41 +523,68 @@ public final class RefUI {
         if (items == null || items.length == 0) return;
         final android.app.AlertDialog dlg =
                 new android.app.AlertDialog.Builder(a).create();
-        LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(round(CARD, 18));
-        box.setPadding(dp(a, 8), dp(a, 10), dp(a, 8), dp(a, 8));
+
+        LinearLayout wrap = new LinearLayout(a);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setBackground(round(CARD, 18));
+
+        LinearLayout list = new LinearLayout(a);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(dp(a, 6), dp(a, 8), dp(a, 6), dp(a, 4));
         for (int i = 0; i < items.length; i++) {
             final int w = i;
-            TextView it = tv(items[i], 17, TEXT, false);
-            it.setPadding(dp(a, 18), dp(a, 14), dp(a, 18), dp(a, 14));
+            TextView it = tv(items[i], 16, TEXT, false);
+            it.setPadding(dp(a, 18), dp(a, 12), dp(a, 18), dp(a, 12));
             it.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) { dlg.dismiss(); act.onMenu(page, index, w); }
             });
-            box.addView(it);
+            list.addView(it);
             if (i != items.length - 1) {
                 View line = new View(a);
                 line.setBackgroundColor(LINE);
-                box.addView(line, new LinearLayout.LayoutParams(
+                list.addView(line, new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, dp(a, 1)));
             }
         }
+        ScrollView sc = new ScrollView(a);
+        sc.setVerticalScrollBarEnabled(false);
+        sc.addView(list);
+        wrap.addView(sc, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // 取消固定在底部，不再被长列表挤出屏幕
+        LinearLayout foot = new LinearLayout(a);
+        foot.setOrientation(LinearLayout.HORIZONTAL);
+        foot.setGravity(Gravity.CENTER_VERTICAL);
+        foot.setPadding(dp(a, 16), dp(a, 8), dp(a, 20), dp(a, 12));
+        View lineTop = new View(a);
+        lineTop.setBackgroundColor(LINE);
+        wrap.addView(lineTop, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(a, 1)));
         TextView cancel = tv("取消", 16, BLUE, true);
         cancel.setGravity(Gravity.RIGHT);
-        cancel.setPadding(dp(a, 18), dp(a, 14), dp(a, 20), dp(a, 10));
+        foot.addView(cancel, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         cancel.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { dlg.dismiss(); }
         });
-        box.addView(cancel);
-        ScrollView sc = new ScrollView(a);
-        sc.setVerticalScrollBarEnabled(false);
-        sc.addView(box);
-        dlg.setView(sc, 0, 0, 0, 0);
+        wrap.addView(foot);
+
+        dlg.setView(wrap, dp(a, 14), dp(a, 10), dp(a, 14), dp(a, 14));
         if (dlg.getWindow() != null) {
             dlg.getWindow().setBackgroundDrawable(
                     new android.graphics.drawable.ColorDrawable(0x00000000));
         }
         dlg.show();
+        // 高度上限 78% 屏，宽度 90% 屏；短菜单按内容自适应
+        if (dlg.getWindow() != null) {
+            android.graphics.Point sz = new android.graphics.Point();
+            a.getWindowManager().getDefaultDisplay().getSize(sz);
+            int wantH = dp(a, 48) * items.length + dp(a, 76);
+            int maxH = (int) (sz.y * 0.78f);
+            dlg.getWindow().setLayout((int) (sz.x * 0.90f),
+                    wantH < maxH ? ViewGroup.LayoutParams.WRAP_CONTENT : maxH);
+        }
     }
 
     // =================================================================
@@ -731,7 +773,7 @@ public final class RefUI {
         LinearLayout h = new LinearLayout(a);
         h.setOrientation(LinearLayout.HORIZONTAL);
         h.setGravity(Gravity.CENTER_VERTICAL);
-        SpannableString ss = new SpannableString("#" + n.id + "  " + n.name + "  ①");
+        SpannableString ss = new SpannableString("#" + n.id + "  " + n.name);
         ss.setSpan(new android.text.style.ForegroundColorSpan(BLUE), 0,
                 ("#" + n.id).length(), SpannableString.SPAN_EXCLUSIVE_EXCLUSIVE);
         TextView t = tv("", 19, TEXT, true);
@@ -761,9 +803,9 @@ public final class RefUI {
         View div = new View(a);
         div.setBackgroundColor(LINE);
         c.addView(div, lp(0, 14));
-        c.addView(kvRow("支持协议", n.proto), lp(0, 12));
-        c.addView(kvRow("运行时长", n.uptime), lp(0, 8));
-        c.addView(kvRow("今日流量", n.traffic), lp(0, 8));
+        c.addView(kvRow("支持协议", dash(n.proto)), lp(0, 12));
+        c.addView(kvRow("运行时长", dash(n.uptime)), lp(0, 8));
+        c.addView(kvRow("今日流量", dash(n.traffic)), lp(0, 8));
         return c;
     }
 
@@ -933,17 +975,18 @@ public final class RefUI {
     // =================================================================
     private void buildSettings(LinearLayout b) {
         b.addView(section("守护进程与保活"), lp(0, 8));
+        int[] optIcons = {14, 11, 15, 16};
         String[][] opts = {
-            {"▶", "自动启动守护进程", "应用启动时自动拉起本机守护进程（默认开启）"},
-            {"⟳", "开机启动守护进程", "设备重启完成后在后台自动启动本机守护进程"},
-            {"⚡", "请求设备唤醒锁", "保持 CPU 运行，解决屏幕关闭后隧道断开的问题"},
-            {"⌁", "请求保持 Wi-Fi 启用", "保持高优先级 Wi-Fi 连接，解决切换后台后隧道断开的问题"},
+            {"", "自动启动守护进程", "恢复上次正在运行的隧道（默认关闭，不会一打开就启动）"},
+            {"", "开机启动守护进程", "设备重启完成后在后台自动启动本机守护进程"},
+            {"", "请求设备唤醒锁", "保持 CPU 运行，解决屏幕关闭后隧道断开的问题"},
+            {"", "请求保持 Wi-Fi 启用", "保持高优先级 Wi-Fi 连接，解决切换后台后隧道断开的问题"},
         };
         LinearLayout c = card();
         c.setPadding(0, 0, 0, 0);
         for (int i = 0; i < opts.length; i++) {
             final int idx = i;
-            c.addView(settingRow(opts[i][0], opts[i][1], opts[i][2], d.sw[i],
+            c.addView(settingRow(optIcons[i], opts[i][1], opts[i][2], d.sw[i],
                     new View.OnClickListener() {
                         public void onClick(View v) {
                             d.sw[idx] = !d.sw[idx];
@@ -958,8 +1001,9 @@ public final class RefUI {
         bat.setOrientation(LinearLayout.HORIZONTAL);
         bat.setGravity(Gravity.CENTER_VERTICAL);
         bat.setPadding(dp(a, 16), dp(a, 16), dp(a, 16), dp(a, 16));
-        bat.addView(tv("▣", 20, 0xFF4B515B, false),
-                new LinearLayout.LayoutParams(dp(a, 28), LinearLayout.LayoutParams.WRAP_CONTENT));
+        IconView batIc = new IconView(a, 17);
+        batIc.setColor(0xFF4B515B);
+        bat.addView(batIc, new LinearLayout.LayoutParams(dp(a, 26), dp(a, 26)));
         LinearLayout tx = new LinearLayout(a);
         tx.setOrientation(LinearLayout.VERTICAL);
         tx.addView(tv("电池优化白名单", 17, TEXT, true));
@@ -1011,15 +1055,15 @@ public final class RefUI {
         }
     }
 
-    private View settingRow(String icon, String label, String sub, boolean on,
+    private View settingRow(int iconKind, String label, String sub, boolean on,
                             View.OnClickListener l) {
         LinearLayout r = new LinearLayout(a);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(dp(a, 16), dp(a, 16), dp(a, 16), dp(a, 16));
-        TextView ic = tv(icon, 20, 0xFF4B515B, false);
-        r.addView(ic, new LinearLayout.LayoutParams(dp(a, 30),
-                LinearLayout.LayoutParams.WRAP_CONTENT));
+        r.setPadding(dp(a, 16), dp(a, 18), dp(a, 16), dp(a, 18));
+        IconView ic = new IconView(a, iconKind);
+        ic.setColor(0xFF4B515B);
+        r.addView(ic, new LinearLayout.LayoutParams(dp(a, 26), dp(a, 26)));
         LinearLayout tx = new LinearLayout(a);
         tx.setOrientation(LinearLayout.VERTICAL);
         tx.setPadding(dp(a, 6), 0, dp(a, 10), 0);
@@ -1299,6 +1343,34 @@ public final class RefUI {
                     cv.drawOval(new RectF(w * 0.5f - s * 0.15f, t + s * 0.04f,
                             w * 0.5f + s * 0.15f, b - s * 0.04f), p);
                     cv.drawLine(l + s * 0.06f, h * 0.5f, r - s * 0.06f, h * 0.5f, p);
+                    break;
+                case 14: // 电源 / 启动：圆弧 + 竖线
+                    cv.drawArc(new RectF(l, t, r, b), 35, 290, false, p);
+                    cv.drawLine(w * 0.5f, t - s * 0.04f, w * 0.5f, h * 0.48f, p);
+                    break;
+                case 15: // 闪电（线性，不用 emoji）
+                    path.moveTo(w * 0.56f, t);
+                    path.lineTo(w * 0.30f, h * 0.54f);
+                    path.lineTo(w * 0.48f, h * 0.54f);
+                    path.lineTo(w * 0.42f, b);
+                    path.lineTo(w * 0.70f, h * 0.44f);
+                    path.lineTo(w * 0.52f, h * 0.44f);
+                    path.close();
+                    cv.drawPath(path, p);
+                    break;
+                case 16: // Wi-Fi
+                    cv.drawArc(new RectF(l, t + s * 0.10f, r, b), 215, 110, false, p);
+                    cv.drawArc(new RectF(l + s * 0.14f, t + s * 0.28f,
+                            r - s * 0.14f, b - s * 0.04f), 225, 90, false, p);
+                    cv.drawCircle(w * 0.5f, b - s * 0.12f, s * 0.055f, p);
+                    break;
+                case 17: // 电池
+                    cv.drawRoundRect(new RectF(l, t + s * 0.20f,
+                            r - s * 0.08f, b - s * 0.20f), s * 0.06f, s * 0.06f, p);
+                    cv.drawRoundRect(new RectF(r - s * 0.06f, h * 0.42f,
+                            r, h * 0.58f), s * 0.02f, s * 0.02f, p);
+                    cv.drawLine(l + s * 0.10f, h * 0.5f, l + s * 0.26f, h * 0.5f, p);
+                    cv.drawLine(l + s * 0.17f, h * 0.38f, l + s * 0.17f, h * 0.62f, p);
                     break;
                 default: // 13 在线用户：双人
                     cv.drawCircle(w * 0.38f, h * 0.36f, s * 0.12f, p);
