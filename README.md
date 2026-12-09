@@ -1,5 +1,19 @@
 # ChmlFrp 启动器
 
+**v6.6.0 三仓库同步：官方文档登录 + 真实详情 + 外观中心 + 精简无用入口**
+
+- 按 docs.chmlfrp.net/API/v2 与 www.cpolar.com/docs 重做：/login 账号密码永久登录、/userinfo 17 字段、/tunnel 19 字段、/node + /nodeinfo、/qdxx.php；cpolar authtoken + cpolar.yml + 9200/4040。
+- 纠正上一版误判：邮箱 / 带宽 / 注册时间等字段官方 /userinfo 确实有，已接回真实值。
+- 从功能中心与菜单移除 21 项无用 / 重复 / 装饰入口，实现类保留不删。
+- 外观中心：8 套主题 + 4 项自定义 HEX 配色 + 本机背景图；弹窗 200ms 缩放淡入。
+- 纯 Java 实现（UI 代码绘制），Python 仅用于生成 / 构建脚本；三仓库各 1 个整体单包。
+
+沿用原签名，直接覆盖升级。
+
+---
+
+# ChmlFrp 启动器
+
 **v6.5.0 三仓库同步（批次 3.13.0）：闪退修复 + UI 精细化 + 全架构单包**
 
 - 修启动/关闭隧道闪退：STOP 误用 `startForegroundService` 触发 Android 8+ 5 秒契约崩溃；已按动作分流并给四个 Service 补兜底。

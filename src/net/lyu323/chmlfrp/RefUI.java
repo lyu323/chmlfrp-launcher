@@ -68,32 +68,8 @@ public final class RefUI {
 
     /** 主题模式 0=跟随系统 1=浅色 2=深色；强调色 0..7。设置页改动后立即重画。 */
     static void applyTheme(Activity a) {
-        android.content.SharedPreferences p =
-                a.getSharedPreferences("launcher_ui", Context.MODE_PRIVATE);
-        int mode = p.getInt("themeMode", 0);
-        int idx = p.getInt("accentIdx", 0);
-        if (idx < 0 || idx >= ACCENTS.length) idx = 0;
-        BLUE = ACCENTS[idx];
-        BLUE_DK = darken(BLUE, 0.82f);
-        boolean dark = mode == 2;
-        if (mode == 0) {
-            int m = a.getResources().getConfiguration().uiMode
-                    & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
-            dark = (m == android.content.res.Configuration.UI_MODE_NIGHT_YES);
-        }
-        if (dark) {
-            BG = 0xFF151A22; CARD = 0xFF1F2631; TEXT = 0xFFEDF1F7;
-            SUB = 0xFF98A4B3; LINE = 0xFF2C3542; GREY = 0xFF252D39;
-            SOFT = 0xFF212A36; SOFT_SEL = 0xFF2E3B52; SOFT2 = 0xFF293344;
-            GREEN = 0xFF4E8F6E; SW_OFF = 0xFF3B4452;
-        } else {
-            BG = 0xFFF4F6F9; CARD = 0xFFFFFFFF; TEXT = 0xFF1C222C;
-            SUB = 0xFF78828F; LINE = 0xFFE9EDF2; GREY = 0xFFF2F4F8;
-            SOFT = mixWhite(BLUE, 0.95f);
-            SOFT_SEL = mixWhite(BLUE, 0.86f);
-            SOFT2 = mixWhite(BLUE, 0.93f);
-            GREEN = 0xFF8FCBA9; SW_OFF = 0xFFDCE1E8;
-        }
+        // v6.6：外观统一由 Skin 管理（8 套预设 + 自定义色 + 背景图）
+        Skin.apply(a);
     }
 
     static int dp(Context c, float v) {
@@ -123,6 +99,8 @@ public final class RefUI {
         public String signText = "登录";
         /** v6.5：登录/刷新/签到状态摘要（单行），不再混进「用户组」字段。 */
         public String status = "";
+        /** v6.6：官方 /userinfo、/tunnel、/node 的真实详情文本。 */
+        public String officialDetail = "", tunnelDetail = "", nodeDetail = "", cpoDetail = "";
         public String points = "", conns = "", up = "", down = "";
     }
     public static final class Data {
@@ -199,6 +177,7 @@ public final class RefUI {
         root = new LinearLayout(a);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BG);
+        Skin.applyBg(a, root);
 
         // ---- 顶栏：让开状态栏 / 灵动岛，避免标题与右上角图标被压住 ----
         LinearLayout top = new LinearLayout(a);
@@ -437,7 +416,7 @@ public final class RefUI {
                 new android.app.AlertDialog.Builder(a).create();
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(round(CARD, 16));
+        box.setBackground(cardBg());
         box.setPadding(dp(a, 18), dp(a, 16), dp(a, 18), dp(a, 10));
         if (title != null && title.length() > 0) {
             TextView h = tv(title, 16, TEXT, true);
@@ -463,6 +442,18 @@ public final class RefUI {
                 final int sh = a.getResources().getDisplayMetrics().heightPixels;
                 w.setLayout((int) (sw * 0.90f),
                         android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+                // v6.6：200ms 缩放淡入，弹窗不再「啪」地硬弹出来
+                try {
+                    final android.view.View cv = w.getDecorView();
+                    cv.setAlpha(0f);
+                    cv.setScaleX(0.94f);
+                    cv.setScaleY(0.94f);
+                    cv.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                            .setDuration(200)
+                            .setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f))
+                            .start();
+                } catch (Throwable ignored) {}
+
                 w.setBackgroundDrawable(
                         new android.graphics.drawable.ColorDrawable(0x00000000));
                 // v6.4：功能中心 73 项 / 长报告统一限高 78%，内部 ScrollView 滚动
@@ -666,7 +657,7 @@ public final class RefUI {
 
         LinearLayout wrap = new LinearLayout(a);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setBackground(round(CARD, 16));
+        wrap.setBackground(cardBg());
 
         LinearLayout list = new LinearLayout(a);
         list.setOrientation(LinearLayout.VERTICAL);
@@ -677,6 +668,15 @@ public final class RefUI {
             it.setPadding(dp(a, 16), dp(a, 10), dp(a, 16), dp(a, 10));
             it.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) { dlg.dismiss(); act.onMenu(page, index, w); }
+            });
+            // v6.6：按压反馈，不再靠系统默认高亮方块
+            it.setOnTouchListener(new View.OnTouchListener() {
+                public boolean onTouch(View v, android.view.MotionEvent e) {
+                    if (e.getAction() == android.view.MotionEvent.ACTION_DOWN) v.setAlpha(0.55f);
+                    else if (e.getAction() == android.view.MotionEvent.ACTION_UP
+                            || e.getAction() == android.view.MotionEvent.ACTION_CANCEL) v.setAlpha(1f);
+                    return false;
+                }
             });
             list.addView(it);
             if (i != items.length - 1) {
@@ -1133,6 +1133,27 @@ public final class RefUI {
             new String[]{"流量收支明细", "SSL 证书管理", "状态详情"},
             new String[]{"本机累计与近 7 天趋势 / 清零", "前往官方面板证书库", "双引擎登录与刷新状态全文"},
             new int[]{63, 55, 43}), lp(0, 8));
+
+        // ---- 官方数据（按官方文档全字段，不编假值） ----
+        b.addView(section("官方账号资料"), lp(0, 16));
+        b.addView(detailCard(d.account.officialDetail), lp(0, 4));
+        b.addView(featureGroup("",
+            new int[]{14, 15, 11, 16},
+            new String[]{"账号密码登录（永久保持）", "官方隧道详情", "官方节点详情", "cpolar 配置详情"},
+            new String[]{"官方 /login，令牌存本机，不保存密码", "/tunnel 全字段：地址 / 端口 / 状态 / 流量",
+                         "/node + /nodeinfo：负载 / 内存 / 在线时长", "authtoken / yml / 9200 / 4040"},
+            new int[]{80, 81, 82, 83}), lp(0, 8));
+    }
+
+    /** 多行等宽感详情卡：13sp、单行不折、细分割线，纯文本不装饰。 */
+    private View detailCard(String text) {
+        LinearLayout c = card();
+        c.setPadding(dp(a, 16), dp(a, 14), dp(a, 16), dp(a, 14));
+        TextView t = tv(text == null || text.length() == 0 ? "尚未刷新，点右上角刷新后显示" : text,
+                12, SUB, false);
+        t.setLineSpacing(dp(a, 3), 1f);
+        c.addView(t);
+        return c;
     }
 
     /** 长状态文本不铺满格子：单行省略，点「状态详情」看全文。 */
@@ -1168,6 +1189,12 @@ public final class RefUI {
         b.addView(section("外观设置"), lp(0, 14));
         b.addView(themeCard(), lp(0, 4));
         b.addView(accentCard(), lp(0, 8));
+        b.addView(featureGroup("",
+            new int[]{14, 15, 11, 16},
+            new String[]{"外观中心（8 套主题）", "自定义背景 / 卡片 / 文字色", "自定义强调色", "选择本机背景图 / 清除"},
+            new String[]{"极简白 / 雾灰 / 暖米 / 薄荷 / 樱粉 / 靛蓝 / 深墨 / OLED",
+                         "填 6 位 HEX，留空恢复预设", "填 6 位 HEX，留空恢复预设", "只存 App 私有目录，不上传"},
+            new int[]{84, 85, 86, 87}), lp(0, 8));
 
         // ---- 应用更新 ----
         b.addView(section("应用更新"), lp(0, 14));
@@ -1415,6 +1442,13 @@ public final class RefUI {
         return c;
     }
 
+    /** v6.6：极细描边 + 轻阴影，白卡与浅灰底分开，不用渐变 / 玻璃。 */
+    private android.graphics.drawable.GradientDrawable cardBg() {
+        android.graphics.drawable.GradientDrawable g = round(CARD, 16);
+        g.setStroke(Math.max(1, dp(a, 1)), LINE);
+        return g;
+    }
+
     private View divider() {
         View v = new View(a);
         v.setBackgroundColor(LINE);
@@ -1477,8 +1511,8 @@ public final class RefUI {
         c.addView(tv("主题模式", 15, TEXT, true));
         final android.content.SharedPreferences p =
                 a.getSharedPreferences("launcher_ui", Context.MODE_PRIVATE);
-        final int cur = p.getInt("themeMode", 0);
-        final String[] names = {"跟随系统", "浅色", "深色"};
+        final int cur = Skin.preset(a) >= 6 ? (Skin.preset(a) == 7 ? 2 : 1) : 0;
+        final String[] names = {"浅色", "深色", "OLED"};
         LinearLayout seg = new LinearLayout(a);
         seg.setOrientation(LinearLayout.HORIZONTAL);
         seg.setPadding(0, dp(a, 12), 0, 0);
@@ -1490,11 +1524,9 @@ public final class RefUI {
             t.setBackground(round(cur == i ? SOFT_SEL : GREY, 10));
             t.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
-                    p.edit().putInt("themeMode", w).apply();
-                    applyTheme(a);
-                    a.getWindow().setBackgroundDrawable(
-                            new android.graphics.drawable.ColorDrawable(BG));
-                    root.setBackgroundColor(BG);
+                    Skin.setPreset(a, w == 0 ? 0 : (w == 1 ? 6 : 7));
+                    Skin.apply(a);
+                    Skin.applyBg(a, root);
                     refresh();
                 }
             });
@@ -1514,7 +1546,12 @@ public final class RefUI {
         c.addView(tv("强调色", 15, TEXT, true));
         final android.content.SharedPreferences p =
                 a.getSharedPreferences("launcher_ui", Context.MODE_PRIVATE);
-        final int cur = p.getInt("accentIdx", 0);
+        final String custom = Skin.custom(a, "customAccent");
+        int cur = -1;
+        for (int q = 0; q < ACCENTS.length; q++) {
+            String hx = String.format("%06X", ACCENTS[q] & 0xFFFFFF);
+            if (hx.equalsIgnoreCase(custom.replace("#", ""))) cur = q;
+        }
         for (int row = 0; row < 2; row++) {
             LinearLayout lr = new LinearLayout(a);
             lr.setOrientation(LinearLayout.HORIZONTAL);
@@ -1541,9 +1578,10 @@ public final class RefUI {
                 }
                 dot.setOnClickListener(new View.OnClickListener() {
                     public void onClick(View v) {
-                        p.edit().putInt("accentIdx", idx).apply();
-                        applyTheme(a);
-                        root.setBackgroundColor(BG);
+                        Skin.setCustom(a, "customAccent",
+                                String.format("%06X", ACCENTS[idx] & 0xFFFFFF));
+                        Skin.apply(a);
+                        Skin.applyBg(a, root);
                         refresh();
                     }
                 });

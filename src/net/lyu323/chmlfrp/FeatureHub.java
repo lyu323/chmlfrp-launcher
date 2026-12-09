@@ -153,22 +153,30 @@ public final class FeatureHub {
     public static int kind(int id) { return (Integer) f(id)[4]; }
     public static int pageOf(int id) { return (Integer) f(id)[1]; }
 
+    /** v6.6：从菜单/功能中心移除的无用项，实现类保留但不再分发。 */
+    private static final java.util.HashSet<Integer> OFF = new java.util.HashSet<Integer>();
+    static {
+        int[] off = new int[]{21, 22, 23, 24, 27, 53, 56, 58, 59, 61, 62, 64, 65, 66, 68, 69, 70, 71, 72, 31, 33};
+        for (int x : off) OFF.add(x);
+    }
+    private static boolean on(int id) { return !OFF.contains(id); }
+
     public static String[] allNames() {
-        String[] r = new String[F.length];
-        for (int i = 0; i < F.length; i++) r[i] = (String) F[i][2];
-        return r;
+        java.util.ArrayList<String> l = new java.util.ArrayList<String>();
+        for (int i = 0; i < F.length; i++) if (on((Integer) F[i][0])) l.add((String) F[i][2]);
+        return l.toArray(new String[0]);
     }
     public static String[] allSubs() {
-        String[] r = new String[F.length];
-        for (int i = 0; i < F.length; i++) r[i] = (String) F[i][3];
-        return r;
+        java.util.ArrayList<String> l = new java.util.ArrayList<String>();
+        for (int i = 0; i < F.length; i++) if (on((Integer) F[i][0])) l.add((String) F[i][3]);
+        return l.toArray(new String[0]);
     }
 
     /** 每页 ⋮ 菜单追加的高频功能（返回 id 数组）。 */
     public static int[] pageIds(int page) {
         int[] base = new int[]{0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72};
         List<Integer> l = new ArrayList<Integer>();
-        for (int id : base) if (pageOf(id) == page) l.add(id);
+        for (int id : base) if (on(id) && pageOf(id) == page) l.add(id);
         int[] r = new int[l.size()];
         for (int i = 0; i < r.length; i++) r[i] = l.get(i);
         return r;
@@ -491,7 +499,7 @@ public final class FeatureHub {
     }
     private static String engineCheck(Context c) {
         StringBuilder b = new StringBuilder("引擎 / 版本自检\n\n");
-        b.append(nl("App 版本", "3.13.0"))
+        b.append(nl("App 版本", "3.14.0"))
          .append(nl("更新仓库", "lyu323/chmlfrp-launcher"))
          .append(nl("包名", c.getPackageName()));
         b.append('\n').append(kernelText(c)).append('\n').append(configInfo(c));
@@ -791,7 +799,7 @@ public final class FeatureHub {
     }
 
     private static String selfCheck(Context c) {
-        StringBuilder b = new StringBuilder("一键自检 · ChmlFrp 启动器 v3.13.0\n\n");
+        StringBuilder b = new StringBuilder("一键自检 · ChmlFrp 启动器 v3.14.0\n\n");
         b.append(deviceText()).append('\n');
         b.append(mem(c)).append('\n');
         b.append(kernelText(c)).append('\n');
@@ -864,7 +872,7 @@ public final class FeatureHub {
 
     private static String versionScan(Context c) {
         StringBuilder b = new StringBuilder("版本与架构扫描\n\n");
-        b.append(nl("App 版本", "3.13.0")).append(nl("更新仓库", "lyu323/chmlfrp-launcher"))
+        b.append(nl("App 版本", "3.14.0")).append(nl("更新仓库", "lyu323/chmlfrp-launcher"))
          .append(nl("主 ABI", Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "—"))
          .append(nl("全部 ABI", join(Build.SUPPORTED_ABIS)));
         try {
@@ -1119,7 +1127,7 @@ public final class FeatureHub {
          .append("四、事实边界\n")
          .append("  官方 API 没有的字段（邮箱 / 剩余流量 / 带宽 / 注册时间 / 节点负载）统一显示 —。\n")
          .append("  签到有人机验证码，App 不绕过；内核为第三方闭源二进制，不随源码分发。\n\n")
-         .append("版本 3.13.0 · 仓库 lyu323/chmlfrp-launcher");
+         .append("版本 3.14.0 · 仓库 lyu323/chmlfrp-launcher");
         return b.toString();
     }
     private static String license() {
@@ -1158,12 +1166,12 @@ public final class FeatureHub {
     }
     private static String versionHistory() {
         return "版本时间线\n\n"
-             + "v6.5.0  UI 精细化与闪退修复：历史完整版所有功能搬回新 UI 框架，UI 字号与弹窗优化\n"
+             + "v6.6.0  官方文档登录 / 外观中心：历史完整版所有功能搬回新 UI 框架，UI 字号与弹窗优化\n"
              + "v6.3.0  功能全量排查修复：双引擎账号、真保活锁、真预检/测速/通知字段、单包合并\n"
              + "v6.2.0  真实数据回归：接回官方 API，清除写死示例值\n"
              + "v6.1.0  五页白卡 UI 框架与胶囊 Dock 重构\n"
              + "v5.1.0  双引擎完整控制台（历史功能基线）\n\n"
-             + "当前版本 3.13.0 · 更新源 lyu323/chmlfrp-launcher";
+             + "当前版本 3.14.0 · 更新源 lyu323/chmlfrp-launcher";
     }
     private static String tokenWhy() {
         return "令牌为什么会过期\n\n"

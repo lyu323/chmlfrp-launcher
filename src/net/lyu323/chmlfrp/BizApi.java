@@ -82,7 +82,8 @@ public final class BizApi {
     }
 
     /** 一次刷新：续期 + 隧道 + 用户信息 + 签到 + 本机状态 + 流量采样。 */
-    public static String pullAll(Context c) throws Exception { 
+    public static String pullAll(Context c) throws Exception {
+        try { Official.refresh(c); } catch (Throwable ignored) {} 
         Session.ensure(c);
         String t = Session.token(c);
         if (t.length() == 0) { clearUser(c); return "未登录：点用户卡登录后再刷新"; }

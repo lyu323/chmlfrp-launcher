@@ -181,7 +181,7 @@ public class MainActivity extends Activity
 
     @Override public void onLogTools()     { ui.showMenu(2, -1); }
 
-    /** v6.5：设置页 / 用户中心分组入口 → 直接打开对应历史功能。 */
+    /** v6.5/v6.6：设置页 / 用户中心分组入口 → 直接打开对应功能。 */
     @Override public void onFeature(int id) {
         if (id == -1) { bizShield(); return; }
         if (id == 43 && data.account.status.length() > 0) {
@@ -190,7 +190,101 @@ public class MainActivity extends Activity
             });
             return;
         }
-        featureById(id, -1);
+        switch (id) {
+            case 80: bizPwdLogin(); return;                       // 官方 /login 永久登录
+            case 81: detail("官方隧道详情", data.account.tunnelDetail); return;
+            case 82: detail("官方节点详情", data.account.nodeDetail); return;
+            case 83: detail("cpolar 配置详情", data.account.cpoDetail); return;
+            case 84: skinPreset(); return;                        // 8 套主题
+            case 85: skinCustom("customBg", "背景色"); return;
+            case 86: skinCustom("customAccent", "强调色"); return;
+            case 87: skinBgMenu(); return;
+            default: featureById(id, -1);
+        }
+    }
+
+    private void detail(String title, String text) {
+        ui.showInfo(title, text == null || text.length() == 0
+                ? "尚未刷新：点右上角 ↻ 拉取官方数据" : text, null);
+    }
+
+    /** 官方 /login：用户名或邮箱 + 密码，令牌落本机，密码不保存。 */
+    private void bizPwdLogin() {
+                input("ChmlFrp 用户名或邮箱（官方 /login）", "", new TextCb() {
+            public void onText(final String u) {
+                input("密码（只用于本次登录，不保存）", "", new TextCb() {
+                    public void onText(final String p) {
+                        new Thread(new Runnable() {
+                            public void run() {
+                                String r;
+                                try { r = Official.login(this0(), u, p); }
+                                catch (Throwable t) { r = "登录失败：" + t.getMessage(); }
+                                final String out = r;
+                                runOnUiThread(new Runnable() {
+                                    public void run() { toast(out); bizPull(); }
+                                });
+                            }
+                        }).start();
+                    }
+                });
+            }
+        });
+    }
+
+    private void skinPreset() {
+        ui.showPick("外观主题（8 套）", Skin.presetNames(), new RefUI.PickCb() {
+            public void onIndex(int i) {
+                Skin.setPreset(this0(), i);
+                Skin.apply(this0());
+                ui.refresh();
+                toast("已切换：" + Skin.presetNames()[i]);
+            }
+        });
+    }
+
+    private void skinCustom(final String key, final String label) {
+        input(label + "（6 位 HEX，留空恢复预设）", Skin.custom(this0(), key),
+                new TextCb() {
+            public void onText(String v) {
+                Skin.setCustom(this0(), key, v);
+                Skin.apply(this0());
+                ui.refresh();
+                toast(v.trim().length() == 0 ? "已恢复预设色" : "已应用自定义色");
+            }
+        });
+    }
+
+    private void skinBgMenu() {
+        ui.showPick("本机背景图", new String[]{"选择图片…", "清除背景图", "恢复纯色"},
+                new RefUI.PickCb() {
+            public void onIndex(int i) {
+                if (i == 0) {
+                    try { startActivityForResult(Skin.pickBg(), 6601); }
+                    catch (Throwable t) { toast("无法打开图片选择器"); }
+                } else if (i == 1) {
+                    Skin.clearBg(this0());
+                    Skin.apply(this0());
+                    ui.refresh();
+                    toast("背景图已清除");
+                } else {
+                    Skin.clearCustom(this0());
+                    Skin.clearBg(this0());
+                    Skin.apply(this0());
+                    ui.refresh();
+                    toast("已恢复纯色预设");
+                }
+            }
+        });
+    }
+
+    @Override protected void onActivityResult(int req, int res, Intent data2) {
+        super.onActivityResult(req, res, data2);
+        if (req == 6601 && res == RESULT_OK && data2 != null && data2.getData() != null) {
+            String r = Skin.saveBg(this0(), data2.getData());
+            Skin.apply(this0());
+            ui.refresh();
+            toast(r);
+        }
     }
 
     @Override public void onCopyLog() {
@@ -385,6 +479,11 @@ public class MainActivity extends Activity
         // v6.5：用户组只放官方字段；整段登录/刷新状态改存 ac.status（单行省略显示）
         ac.group = BizApi.field(this0(), "ugroup");
         ac.status = BizApi.loginStatus(this0()).replace('\n', ' ').trim();
+        // v6.6：官方文档全字段详情（由 BizApi.pullAll -> Official.refresh 落盘）
+        ac.officialDetail = BizApi.field(this0(), "officialAccount");
+        ac.tunnelDetail   = BizApi.field(this0(), "officialTunnel");
+        ac.nodeDetail     = BizApi.field(this0(), "officialNode");
+        ac.cpoDetail      = BizApi.field(this0(), "officialCpo");
         ac.uid = BizApi.field(this0(), "uid");
         ac.points = BizApi.field(this0(), "upoints");
         ac.tunnel = BizApi.field(this0(), "utunnel");
