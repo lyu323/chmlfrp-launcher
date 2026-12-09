@@ -33,9 +33,9 @@ public final class RelatedLinks {
     };
 
     public static final String[][] REPOS = {
-        {"🏠 统一隧道启动器（" + UNI_TAG + "）", UNI_REPO},
-        {"📦 ChmlFrp 启动器（" + CHM_TAG + " · 2 个 APK）", CHM_REPO},
-        {"🌐 Cpolar 启动器（" + CPO_TAG + " · 1 个仓库）", CPO_REPO},
+        {" 统一隧道启动器（" + UNI_TAG + "）", UNI_REPO},
+        {" ChmlFrp 启动器（" + CHM_TAG + " · 2 个 APK）", CHM_REPO},
+        {" Cpolar 启动器（" + CPO_TAG + " · 1 个仓库）", CPO_REPO},
     };
 
     public static String url(String[] a) {
@@ -45,7 +45,7 @@ public final class RelatedLinks {
     /** 可复制的完整清单，也给 README 用。 */
     public static String report() {
         StringBuilder b = new StringBuilder();
-        b.append("📦 全版本互链 · 统一 2 版 + chm 2 版 + cpo 1 版\n");
+        b.append(" 全版本互链 · 统一 2 版 + chm 2 版 + cpo 1 版\n");
         b.append("当前仓库：chmlfrp-launcher v3.6.7\n\n");
         for (String[] a : APK) {
             b.append("  ").append(a[0]).append("  ").append(a[1]).append("\n")

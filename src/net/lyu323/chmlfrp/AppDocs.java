@@ -125,7 +125,7 @@ public final class AppDocs {
         box.setPadding(dp(c, 18), dp(c, 16), dp(c, 18), dp(c, 12));
 
         TextView h = new TextView(c);
-        h.setText("📖  文档详情");
+        h.setText("  文档详情");
         h.setTextSize(18); h.setTextColor(0xFF151A21);
         h.setTypeface(null, Typeface.BOLD);
         box.addView(h);
@@ -204,7 +204,7 @@ public final class AppDocs {
     /** 设置页第一行的入口（行式菜单，与统一壳 menuRow 同款）。 */
     public static TextView entry(final Context c) {
         TextView t = new TextView(c);
-        t.setText("  📖  文档详情（使用说明 / 更新记录 / 免责 / 常见问题）   ›");
+        t.setText("    文档详情（使用说明 / 更新记录 / 免责 / 常见问题）   ›");
         t.setTextSize(13.5f); t.setTextColor(0xFF151A21);
         t.setPadding(dp(c, 10), dp(c, 13), dp(c, 10), dp(c, 13));
         GradientDrawable g = new GradientDrawable(

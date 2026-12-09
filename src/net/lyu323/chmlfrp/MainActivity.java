@@ -1073,10 +1073,10 @@ public class MainActivity extends Activity {
                 Ui.button(this, "刷新 / 选隧道", 1, tunnelsClick),
                 Ui.button(this, "拉取配置", 2, configClick)));
         c.addView(Ui.row(this,
-                Ui.button(this, "📋 所有隧道", 1, new View.OnClickListener() {
+                Ui.button(this, " 所有隧道", 1, new View.OnClickListener() {
                     @Override public void onClick(View v) { allTunnelsDialog(); }
                 }),
-                Ui.button(this, "🔑 登录方式", 2, new View.OnClickListener() {
+                Ui.button(this, " 登录方式", 2, new View.OnClickListener() {
                     @Override public void onClick(View v) { loginMethodsDialog(); }
                 })), Ui.gap(this, 6));
         c.addView(Ui.button(this, "⚡ 一键拉取并启动", 0, oneClickClick));
@@ -1119,12 +1119,12 @@ public class MainActivity extends Activity {
                 Ui.button(this, "架构说明", 2, new View.OnClickListener() {
                     @Override public void onClick(View v) { architectureDialog(); }
                 })));
-        c.addView(Ui.button(this, "🔑 官方参数启动（-u / -p，实验）", 2,
+        c.addView(Ui.button(this, " 官方参数启动（-u / -p，实验）", 2,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { officialStartDialog(); }
                 }));
         c.addView(Ui.row(this,
-                Ui.button(this, "🔎 一键自检", 1, new View.OnClickListener() {
+                Ui.button(this, " 一键自检", 1, new View.OnClickListener() {
                     @Override public void onClick(View v) { fullSelfCheck(); }
                 }),
                 Ui.button(this, "v3.0 更新", 2, new View.OnClickListener() {
@@ -1382,7 +1382,7 @@ public class MainActivity extends Activity {
                 })), Ui.gap(this, 10));
 
         c.addView(Ui.section(this, "权限体检"));
-        c.addView(Ui.button(this, "🔑 一键获取权限 / 查看权限状态", 1,
+        c.addView(Ui.button(this, " 一键获取权限 / 查看权限状态", 1,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { oneKeyPermissions(); }
                 }), Ui.gap(this, 10));
@@ -1476,7 +1476,7 @@ public class MainActivity extends Activity {
                 })));
 
         // v4.0.8 UI 优化：渐变 hero 卡 + 徽章 + 带色条分区，三个仓库同步
-        LinearLayout hero = Ui.heroCard(this, "🚀 " + AppInfo.NAME + " · v" + AppInfo.VERSION,
+        LinearLayout hero = Ui.heroCard(this, " " + AppInfo.NAME + " · v" + AppInfo.VERSION,
                 "控制台 v" + AppInfo.VERSION
                 + " · 线上源码核对：github.com/lyu323/" + "chmlfrp-launcher" + "/blob/main/src");
         LinearLayout chips = new LinearLayout(this);
@@ -1505,20 +1505,20 @@ public class MainActivity extends Activity {
                     @Override public void onClick(View v) { openGithub(UpdateChecker.REPO_URL); }
                 })), Ui.gap(this, 6));
         // v3.3.1：自动识别版本 / 包型 / ABI / 内核，与统一启动器同步
-        upd.addView(Ui.button(this, "🔍 版本自检（自动识别）", 1,
+        upd.addView(Ui.button(this, " 版本自检（自动识别）", 1,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { appInfoCheck(); }
                 }), Ui.gap(this, 6));
         // v4.0.8：统一 2 版 + chm 2 版 + cpo 1 版，三仓库互链
-        upd.addView(Ui.button(this, "📦 相关版本 / 三仓库互链（5 个 APK）", 1,
+        upd.addView(Ui.button(this, " 相关版本 / 三仓库互链（5 个 APK）", 1,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { relatedVersions(); }
                 }), Ui.gap(this, 6));
-        upd.addView(Ui.button(this, "📖 新手引导 / 常见问题", 1,
+        upd.addView(Ui.button(this, " 新手引导 / 常见问题", 1,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { showNewbieGuide(); }
                 }), Ui.gap(this, 6));
-        upd.addView(Ui.button(this, "🩺 公网访问排障（页面不存在 / -159）", 1,
+        upd.addView(Ui.button(this, " 公网访问排障（页面不存在 / -159）", 1,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { showAccessDoctor(); }
                 }), Ui.gap(this, 6));
@@ -3348,7 +3348,7 @@ public class MainActivity extends Activity {
             box.addView(scr, new android.widget.LinearLayout.LayoutParams(
                     android.widget.LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 320)));
             new GlassDialog.Builder(this)
-                    .setTitle("🔍 版本自检")
+                    .setTitle(" 版本自检")
                     .setTip("自动识别版本 · 包型 · ABI · 内核", 2)
                     .setView(box)
                     .setPositiveButton("复制报告", new android.content.DialogInterface.OnClickListener() {
@@ -3383,7 +3383,7 @@ public class MainActivity extends Activity {
             tv.setLineSpacing(Ui.dp(this, 3), 1f);
             box2.addView(tv);
             new GlassDialog.Builder(this)
-                    .setTitle("📖 新手引导")
+                    .setTitle(" 新手引导")
                     .setTip("3 分钟跑通 · 不提供服务器", 2)
                     .setView(box2)
                     .setNegativeButton("知道了", null)
@@ -3411,7 +3411,7 @@ public class MainActivity extends Activity {
             tip.setPadding(0, Ui.dp(this, 10), 0, 0);
             box2.addView(tip);
             new GlassDialog.Builder(this)
-                    .setTitle("🩺 公网访问排障")
+                    .setTitle(" 公网访问排障")
                     .setTip("按你看到的现象选一条", 2)
                     .setView(box2)
                     .setNegativeButton("关闭", null)
@@ -3431,7 +3431,7 @@ public class MainActivity extends Activity {
             tv.setLineSpacing(Ui.dp(this, 3), 1f);
             box2.addView(tv);
             new GlassDialog.Builder(this)
-                    .setTitle("🩺 排障")
+                    .setTitle(" 排障")
                     .setTip(AccessTips.TITLES[idx], 2)
                     .setView(box2)
                     .setPositiveButton("复制清单", new android.content.DialogInterface.OnClickListener() {
@@ -3494,7 +3494,7 @@ public class MainActivity extends Activity {
             box2.setPadding(pad, pad, pad, pad);
 
             android.widget.TextView head = new android.widget.TextView(this);
-            head.setText("📦 全版本互链 · 统一 2 版 + chm 2 版 + cpo 1 版\n"
+            head.setText(" 全版本互链 · 统一 2 版 + chm 2 版 + cpo 1 版\n"
                     + "三个仓库同一轮同步发布，点条目打开对应 Release 直链");
             head.setTextSize(12);
             head.setTextColor(Ui.MUTED);
@@ -3528,7 +3528,7 @@ public class MainActivity extends Activity {
             box2.addView(list);
 
             new GlassDialog.Builder(this)
-                    .setTitle("📦 相关版本 / 三仓库互链")
+                    .setTitle(" 相关版本 / 三仓库互链")
                     .setTip("统一 2 · chm 2 · cpo 1", 2)
                     .setView(box2)
                     .setPositiveButton("复制全部链接", new android.content.DialogInterface.OnClickListener() {
@@ -3912,8 +3912,8 @@ public class MainActivity extends Activity {
         new GlassDialog.Builder(this)
                 .setTitle("关于与文档")
                 .setMessage("全部使用说明、功能一览、更新记录、版本与源码、免责与常见问题"
-                        + "已整理到「📖 文档详情」。设置页第一行可直接打开。")
-                .setPositiveButton("📖 打开文档详情", new DialogInterface.OnClickListener() {
+                        + "已整理到「 文档详情」。设置页第一行可直接打开。")
+                .setPositiveButton(" 打开文档详情", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) { AppDocs.show(MainActivity.this); }
                 })
                 .setNeutralButton("免责声明", new DialogInterface.OnClickListener() {
@@ -4352,7 +4352,7 @@ public class MainActivity extends Activity {
                 + "重新 OAuth 登录一次即可全部恢复。", 2);
         box.addView(note, Ui.gap(this, 10));
         new GlassDialog.Builder(this)
-                .setTitle("🔐 令牌状态")
+                .setTitle(" 令牌状态")
                 .setTip("四行分别说清：本机令牌、续期令牌、面板校验、到期时间", 0)
                 .setView(box)
                 .setPositiveButton("重新 OAuth 登录", new DialogInterface.OnClickListener() {
@@ -4407,7 +4407,7 @@ public class MainActivity extends Activity {
         // v2.9：设备信息卡，全部由 Build.* / 系统服务实时读取，不写死任何机型
         LinearLayout dev = Ui.card(this);
         TextView dh = new TextView(this);
-        dh.setText("📱 本机设备（系统实时读取）");
+        dh.setText(" 本机设备（系统实时读取）");
         dh.setTextSize(14);
         dh.setTypeface(Typeface.DEFAULT_BOLD);
         dh.setTextColor(Ui.BLUE);
@@ -4468,7 +4468,7 @@ public class MainActivity extends Activity {
         box.addView(privacy);
 
         new GlassDialog.Builder(this)
-                .setTitle("🧩 架构分层说明")
+                .setTitle(" 架构分层说明")
                 .setTip("自动读取本机：" + i.brand + " " + i.model
                         + " · Android " + i.android + " · " + i.primaryAbi, 2)
                 .setView(box)
@@ -4620,7 +4620,7 @@ public class MainActivity extends Activity {
         box.addView(note);
 
         new GlassDialog.Builder(this)
-                .setTitle("🔑 一键获取权限")
+                .setTitle(" 一键获取权限")
                 .setView(box)
                 .setPositiveButton("一键申请并引导", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {
@@ -4700,7 +4700,7 @@ public class MainActivity extends Activity {
                 Ui.button(this, "复制信息", 2, new View.OnClickListener() {
                     @Override public void onClick(View v) { copy(deviceText()); }
                 })));
-        c.addView(Ui.button(this, "🧩 架构说明 · ROM / 内核 / 全新架构分清楚", 1,
+        c.addView(Ui.button(this, " 架构说明 · ROM / 内核 / 全新架构分清楚", 1,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { architectureDialog(); }
                 }), Ui.gap(this, 8));
@@ -5311,7 +5311,7 @@ public class MainActivity extends Activity {
         t.setTextIsSelectable(true);
         box.addView(t);
         new GlassDialog.Builder(this)
-                .setTitle("🔎 一键自检")
+                .setTitle(" 一键自检")
                 .setSubtitle("本机状态汇总 · 不含令牌与配置内容")
                 .setView(box)
                 .setPositiveButton("复制结论", new DialogInterface.OnClickListener() {

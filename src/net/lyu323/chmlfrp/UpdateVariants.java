@@ -82,7 +82,7 @@ public final class UpdateVariants {
         boolean installedMulti = installed.size() > 1;
 
         TextView title = new TextView(c);
-        title.setText("📦  选择要下载的版本（共 " + VARIANTS.length + " 个）");
+        title.setText("  选择要下载的版本（共 " + VARIANTS.length + " 个）");
         title.setTextSize(13); title.setTextColor(TEXT);
         title.setTypeface(null, Typeface.BOLD);
         title.setPadding(0, dp(c, 6), 0, dp(c, 4));
@@ -152,8 +152,8 @@ public final class UpdateVariants {
 
         TextView foot = new TextView(c);
         foot.setText(VARIANTS.length == 1
-                ? "ℹ️ 本项目只有一个安装包，无需选择。"
-                : "ℹ️ 不确定选哪个就点带「推荐」的；装错也不影响功能，只是多占一点存储。");
+                ? "ℹ 本项目只有一个安装包，无需选择。"
+                : "ℹ 不确定选哪个就点带「推荐」的；装错也不影响功能，只是多占一点存储。");
         foot.setTextSize(12f); foot.setTextColor(FAINT);
         foot.setPadding(0, dp(c, 2), 0, dp(c, 6));
         root.addView(foot);

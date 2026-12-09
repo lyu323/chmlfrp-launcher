@@ -11,9 +11,9 @@ public final class AccessTips {
     private AccessTips() {}
 
     public static final String[] TITLES = {
-        "🔒 -159 / ERR_SSL_UNRECOGNIZED_NAME_ALERT",
-        "📄 页面不存在 / Powered by ChmlFrp",
-        "🏠 本机 127.0.0.1 能开，公网打不开",
+        " -159 / ERR_SSL_UNRECOGNIZED_NAME_ALERT",
+        " 页面不存在 / Powered by ChmlFrp",
+        " 本机 127.0.0.1 能开，公网打不开",
         "⏱ 超时 / 502 / 空白页",
     };
 
@@ -67,7 +67,7 @@ public final class AccessTips {
     }
 
     public static String guide() {
-        return "📖 3 分钟上手\n\n"
+        return " 3 分钟上手\n\n"
              + "① 这个 App 是干什么的\n"
              + "   它只是「本地启动器」，把手机上的服务通过 ChmlFrp / Cpolar 隧道发出去。\n"
              + "   本 App 不提供任何服务器、节点、域名或证书；账号、令牌、节点、可用性由官方决定。\n\n"

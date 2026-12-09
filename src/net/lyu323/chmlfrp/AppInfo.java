@@ -59,7 +59,7 @@ public final class AppInfo {
     /** 生成自检报告。失败一律退化成「未知」，绝不抛异常。 */
     public static String report(Context c) {
         StringBuilder b = new StringBuilder();
-        b.append("🔍 ").append(NAME).append(" · 版本自检\n");
+        b.append(" ").append(NAME).append(" · 版本自检\n");
         b.append("全部数值运行时读取，非写死文案\n\n");
 
         b.append("── 版本（自动识别）──\n");
