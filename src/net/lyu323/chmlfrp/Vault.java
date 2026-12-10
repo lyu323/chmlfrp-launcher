@@ -160,8 +160,10 @@ public final class Vault {
     }
 
     /** 首次运行：旧版明文迁进加密库，然后删掉明文。 */
+    private static volatile boolean migratedMem = false;
+
     public static void migrate(Context c) {
-        if (sp(c).getBoolean("migrated", false)) return;
+        if (migratedMem || sp(c).getBoolean("migrated", false)) return;
         for (String e : ENGINES) {
             SharedPreferences old = c.getSharedPreferences(
                     "cpo".equals(e) ? "cpolar" : "chmlfrp", Context.MODE_PRIVATE);
@@ -180,6 +182,7 @@ public final class Vault {
                     .remove("tokenLabel").remove("accountLabel").commit();
         }
         sp(c).edit().putBoolean("migrated", true).commit();
+        migratedMem = true;
     }
 
     /** 新增或更新账号并设为当前；同引擎同令牌覆盖，不产生重复档案。 */

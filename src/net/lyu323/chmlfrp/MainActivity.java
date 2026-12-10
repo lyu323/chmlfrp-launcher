@@ -193,12 +193,12 @@ public class MainActivity extends Activity
             return;
         }
         switch (id) {
-            case 90: acctList(false); return;                     // 多账号列表/切换
-            case 91: acctSave(); return;
+            case 90: acctHome(); return;                          // v6.8：一个入口搞定登录
+            case 91: acctSave(); return;                          // 兼容旧调用
             case 92: acctAdd(); return;
-            case 93: acctList(true); return;                      // 管理（重命名/删除）
+            case 93: acctList(true); return;
             case 94: acctDelete(); return;
-            case 95: ui.showInfo("安全与永久登录", Vault.securityText(this0()), null); return;
+            case 95: ui.showInfo("安全说明", Vault.securityText(this0()), null); return;
             case 80: bizPwdLogin(); return;                       // 官方 /login 永久登录
             case 81: detail("官方隧道详情", data.account.tunnelDetail); return;
             case 82: detail("官方节点详情", data.account.nodeDetail); return;
@@ -286,6 +286,85 @@ public class MainActivity extends Activity
     }
 
     // ================================================================
+    // v6.8 登录：一个入口，登录一次自动保持，不再让用户理解「档案 / 指针」
+    // ================================================================
+    private void acctHome() {
+        Vault.migrate(this0());
+        if (Vault.count(this0()) == 0) {
+            ui.showPick("登录（一次保持）", new String[]{
+                    "账号密码登录（官方 /login）",
+                    "粘贴令牌 / authtoken",
+                    "取消"}, new RefUI.PickCb() {
+                public void onIndex(int w) {
+                    if (w == 0) bizPwdLogin();
+                    else if (w == 1) acctPaste();
+                }
+            });
+            return;
+        }
+        final String cur = currentLabel();
+        ui.showPickSub("账号与登录",
+                new String[]{"当前：" + cur, "切换账号", "添加账号",
+                             "查看完整令牌（需验证）", "退出登录", "删除账号"},
+                new String[]{"已保持登录，下次打开自动使用", "已保存的账号一键切换",
+                             "密码登录或粘贴令牌", "仅本次显示，不写入日志",
+                             "清当前登录，保留已保存账号", "从本机彻底移除"},
+                new RefUI.PickCb() {
+            public void onIndex(int w) {
+                switch (w) {
+                    case 0: toast("已保持登录，不用再输密码"); break;
+                    case 1: acctSwitch(); break;
+                    case 2: acctAdd(); break;
+                    case 3: guardShowCurrent(); break;
+                    case 4: confirm("退出登录", "会清除当前登录状态，已保存的账号仍在，可随时切回。",
+                            new Runnable() { public void run() { exitAll(); } }); break;
+                    case 5: acctDelete(); break;
+                }
+            }
+        });
+    }
+
+    /** 当前在用的账号名；没有就给一句引导。 */
+    private String currentLabel() {
+        for (String eng : Vault.ENGINES) {
+            if (Vault.token(this0(), eng).length() == 0) continue;
+            String l = Vault.label(this0(), eng);
+            return Vault.engineName(eng) + " · " + (l.length() > 0 ? l : "已登录");
+        }
+        return "未选择账号";
+    }
+
+    private void acctSwitch() {
+        Vault.migrate(this0());
+        if (Vault.count(this0()) == 0) { acctHome(); return; }
+        ui.showPickSub("切换账号", Vault.names(this0()), Vault.subs(this0()),
+                new RefUI.PickCb() {
+            public void onIndex(int i) {
+                Vault.A a = Vault.at(this0(), i);
+                if (a == null) return;
+                Vault.useId(this0(), a.id);
+                refresh(); toast("已切换，正在刷新");
+                bizPull();
+            }
+        });
+    }
+
+    private void guardShowCurrent() {
+        for (String eng : Vault.ENGINES) {
+            Vault.A a = Vault.current(this0(), eng);
+            if (a != null) { guard("show:" + a.id); return; }
+        }
+        toast("当前没有登录账号");
+    }
+
+    /** 退出只清「当前指针」，加密档案保留，随时切回。 */
+    private void exitAll() {
+        for (String eng : Vault.ENGINES) Vault.logout(this0(), eng);
+        refresh();
+        toast("已退出，点「登录 / 切换账号」可切回");
+    }
+
+    // ================================================================
     // v6.7 多账号：加密档案 + 锁屏凭据确认
     // ================================================================
     private void acctList(final boolean manage) {
@@ -302,7 +381,7 @@ public class MainActivity extends Activity
                 Vault.A a = Vault.at(this0(), i);
                 if (a == null) return;
                 if (manage) acctManage(a);
-                else guard("use:" + a.id);
+                else { Vault.useId(this0(), a.id); refresh(); bizPull(); toast("已切换账号"); }
             }
         });
     }
@@ -334,7 +413,7 @@ public class MainActivity extends Activity
                     String tok = Vault.token(this0(), eng);
                     if (tok.length() == 0) continue;
                     Vault.putCurrent(this0(), eng, tok, Vault.refresh(this0(), eng),
-                            label, Vault.label(this0(), eng), "");
+                            label, "", "");
                     n++;
                 }
                 refresh();
@@ -345,7 +424,7 @@ public class MainActivity extends Activity
 
     private void acctAdd() {
         ui.showPick("添加账号", new String[]{
-                "账号密码登录（ChmlFrp 官方 /login）",
+                "账号密码登录（官方 /login）",
                 "粘贴令牌 / authtoken",
                 "取消"}, new RefUI.PickCb() {
             public void onIndex(int w) {
@@ -400,7 +479,7 @@ public class MainActivity extends Activity
         if (Vault.guard(this0(), 6602, action)) {
             toast("请验证本机锁屏凭据");
         } else {
-            toast("设备未设锁屏：已保留 Keystore 加密，但未做二次身份验证");
+            toast("设备未设锁屏：令牌仍是加密的，但没做二次身份验证");
             applyGuard(action);
         }
     }
@@ -691,8 +770,8 @@ public class MainActivity extends Activity
             "设为当前节点", "测速该节点", "复制节点名", "查看该节点隧道", "拉取该节点配置"});
         if (page == 2) return addMore(2, new String[]{
             "复制全部日志", "清空日志", "分享日志", "查看内核版本"});
-        if (page == 3) return addMore(3, new String[]{"登录 ChmlFrp（OAuth 授权）", "粘贴 ChmlFrp Token", "保存当前账号",
-            "切换账号", "退出登录", "打开官方面板", "签到信息与签到", "刷新账号信息", "登录状态"});
+        if (page == 3) return addMore(3, new String[]{"登录 / 切换账号", "添加账号（密码或粘贴令牌）", "刷新账号信息",
+            "签到信息与签到", "登录状态"});
         if (page == 4) return addMore(4, new String[]{
             "检查内核版本", "重新探测内核", "检查 App 更新", "通知栏字段设置", "权限与保活体检"});
         return null;
@@ -709,7 +788,7 @@ public class MainActivity extends Activity
 
     private void bizAction(final int page, final int index, final int item) {
         if (item == 1000) { emptyAction(page); return; }
-        final int[] base = {14, 5, 4, 9, 5};
+        final int[] base = {14, 5, 4, 5, 5};
         if (page >= 0 && page < base.length && item >= base[page]) {
             featureAction(page, item - base[page], index);
             return;
@@ -828,38 +907,14 @@ public class MainActivity extends Activity
             return;
         }
         if (page == 3) { switch (item) {
-                case 0: BizApi.startOAuth(this0()); toast("请在浏览器完成授权后返回"); break;
-                case 1:
-                    input("粘贴 ChmlFrp Access Token", Session.token(this0()), new TextCb() {
-                        public void onText(String s) {
-                            String tk = s.trim();
-                            if (tk.length() < 8) { toast("令牌格式不对"); return; }
-                            Session.saveManual(this0(), tk);
-                            toast("已保存令牌"); bizPull(false);
-                        }
-                    });
-                    break;
-                case 2: BizApi.saveCurrentAccount(this0()); toast("已存为本机账号档案"); refresh(); break;
+                case 0: onFeature(90); break;                  // 统一登录入口（真生效）
+                case 1: onFeature(92); break;                  // 添加账号
+                case 2: bizPull(false); break;
                 case 3:
-                    final String[] acc = BizApi.accountLabels(this0());
-                    pick("切换本机账号", acc, new TextCb() {
-                        public void onText(String s) {
-                            int i = Integer.parseInt(s);
-                            if (i == acc.length - 1) { BizApi.logout(this0()); toast("已退出登录"); }
-                            else { BizApi.switchAccount(this0(), i); toast("已切换账号"); }
-                            bizPull(false);
-                        }
-                    });
-                    break;
-                case 4: BizApi.logout(this0()); toast("已退出登录"); refresh(); break;
-                case 5: BizApi.openSign(this0()); break;
-                case 6:
                     confirm("签到信息", BizApi.signSummary(this0())
-                            + "\n\n官方面板签到需点选验证码，App 不绕过验证。",
-                            new Runnable() { public void run() { BizApi.openSign(this0()); } });
+                            + " 官方面板签到需点选验证码，App 不绕过验证。", null);
                     break;
-                case 7: bizPull(false); break;
-                case 8: confirm("登录状态", BizApi.loginStatus(this0()), null); break;
+                case 4: confirm("登录状态", BizApi.loginStatus(this0()), null); break;
             } return; }
         if (page == 4) {
             switch (item) {
@@ -1168,11 +1223,22 @@ public class MainActivity extends Activity
                 });
     }
 
+    /** v6.8：功能中心改为「6 类 → 每类一小页」，不再一次弹 52 项长列表。 */
     private void bizShield() {
         FeatureHub.touch(this0());
-        ui.showPickSub("功能中心（" + FeatureHub.count() + " 项）",
-                FeatureHub.allNames(), FeatureHub.allSubs(), new RefUI.PickCb() {
-            public void onIndex(int i) { featureById(FeatureHub.idAt(i), -1); }
+        ui.showPickSub("功能中心", FeatureHub.hubGroupNames(), FeatureHub.hubGroupSubs(),
+                new RefUI.PickCb() {
+            public void onIndex(final int g) {
+                final int[] ids = FeatureHub.hubGroupIds(g);
+                if (ids.length == 0) { toast("该分类暂无可用功能"); return; }
+                ui.showPickSub(FeatureHub.hubGroupNames()[g],
+                        FeatureHub.hubItemNames(g), FeatureHub.hubItemSubs(g),
+                        new RefUI.PickCb() {
+                    public void onIndex(int i) {
+                        if (i >= 0 && i < ids.length) featureById(ids[i], -1);
+                    }
+                });
+            }
         });
     }
 

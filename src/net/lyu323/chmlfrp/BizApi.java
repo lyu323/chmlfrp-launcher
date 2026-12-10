@@ -67,7 +67,13 @@ public final class BizApi {
             return true;
         } catch (Exception e) { return false; } }
 
-    public static int accountCount(Context c) { return biz(c).getInt("accounts", 0); }
+    /** v6.8 修复：v6.7 起账号改存加密库，旧版读的 int 从未有人写，永远返回 0。 */
+    public static int accountCount(Context c) {
+        try {
+            return new org.json.JSONArray(c.getSharedPreferences("launcher_vault",
+                    Context.MODE_PRIVATE).getString("accounts", "[]")).length();
+        } catch (Throwable t) { return 0; }
+    }
     /** 设置页五个开关与真实 SharedPreferences 同源，避免 UI 写 A / 读 B。 */
     public static boolean sw(Context c, int i) {
         android.content.SharedPreferences r = c.getSharedPreferences("chmlfrp", Context.MODE_PRIVATE);

@@ -126,7 +126,7 @@ public final class FeatureHub {
         {54, 3, "MIT 许可证", "源码许可与内核二进制例外", 0},
         {55, 3, "GitHub / CHANGELOG", "打开仓库与更新记录", 4},
         {56, 3, "版本历史", "各版本时间线", 0},
-        {57, 3, "主题（21 套）", "切换内置主题", 1},
+        {57, 3, "外观主题（8 套预设）", "极简白 / 雾灰 / 暖米 / 薄荷 / 樱粉 / 靛蓝 / 深墨 / OLED", 1},
         {58, 3, "液态玻璃级别", "弹窗玻璃不透明度", 1},
         {59, 3, "3D 启动特效", "开关启动动画（关可省电）", 1},
         {60, 3, "通知栏设置", "折叠 / 密度 / 操作 / 系统设置", 1},
@@ -147,7 +147,7 @@ public final class FeatureHub {
     /** v6.7：只统计可见项，避免标题写 73 实际列 52。 */
     public static int count() {
         int n = 0;
-        for (int i = 0; i < F.length; i++) if (on((Integer) F[i][0])) n++;
+        for (int i = 0; i < F.length; i++) if (hubVisible((Integer) F[i][0])) n++;
         return n;
     }
     /** v6.7 修复：allNames 已过滤 OFF，这里必须按「可见序号」取 id，
@@ -155,7 +155,7 @@ public final class FeatureHub {
     public static int idAt(int i) {
         int n = 0;
         for (int k = 0; k < F.length; k++) {
-            if (!on((Integer) F[k][0])) continue;
+            if (!hubVisible((Integer) F[k][0])) continue;
             if (n == i) return (Integer) F[k][0];
             n++;
         }
@@ -173,16 +173,66 @@ public final class FeatureHub {
         int[] off = new int[]{21, 22, 23, 24, 27, 53, 56, 58, 59, 61, 62, 64, 65, 66, 68, 69, 70, 71, 72, 31, 33};
         for (int x : off) OFF.add(x);
     }
-    private static boolean on(int id) { return !OFF.contains(id); }
+    private static boolean on(int id) {
+        // v6.8：液态玻璃 / 3D 特效的实现已移除，不再留空壳入口
+        return !OFF.contains(id) && id != 58 && id != 59;
+    }
+
+    /** v6.8：已迁入「设置」页的功能不再堆进功能中心弹窗。 */
+    private static final java.util.HashSet<Integer> MOVED = new java.util.HashSet<Integer>();
+    static {
+        int[] mv = {44, 45, 46, 47, 48, 49, 50, 51, 52, 54, 55, 57, 60};
+        for (int x : mv) MOVED.add(x);
+    }
+    private static boolean hubVisible(int id) { return on(id) && !MOVED.contains(id); }
+
+    /** 功能中心改为「5 类 → 每类一小页」，不再一次列 52 项。 */
+    private static final String[] HUB_GROUPS = {
+            "隧道与连接", "自检与诊断", "配置与备份",
+            "日志与报告", "账号与小工具"};
+    private static final String[] HUB_GROUP_SUBS = {
+            "启动 / 地址 / 重连 / 分享", "自检 / 评分 / 端口 / 访问诊断",
+            "备份恢复 / 模板 / 节点 / 测速", "日志 / 导出 / 过滤 / 诊断报告",
+            "登录方式 / 作者 / 版本 / 内置小站"};
+    private static final int[][] HUB_GROUP_IDS = {
+            {1, 2, 3, 4, 5, 6, 7, 8},
+            {9, 10, 11, 12, 16, 17, 18, 19, 20, 61, 62, 63},
+            {13, 14, 15, 21, 22, 23, 26, 27, 29, 30, 31, 32},
+            {34, 35, 36, 39, 40, 41, 42, 64, 65, 66, 67},
+            {43, 53, 56, 68, 69, 70, 71, 72},
+    };
+    public static String[] hubGroupNames() { return HUB_GROUPS; }
+    public static String[] hubGroupSubs() { return HUB_GROUP_SUBS; }
+    public static int[] hubGroupIds(int g) {
+        if (g < 0 || g >= HUB_GROUP_IDS.length) return new int[0];
+        int[] src = HUB_GROUP_IDS[g];
+        java.util.ArrayList<Integer> l = new java.util.ArrayList<Integer>();
+        for (int id : src) if (hubVisible(id)) l.add(id);
+        int[] r = new int[l.size()];
+        for (int i = 0; i < r.length; i++) r[i] = l.get(i);
+        return r;
+    }
+    public static String[] hubItemNames(int g) {
+        int[] ids = hubGroupIds(g);
+        String[] r = new String[ids.length];
+        for (int i = 0; i < ids.length; i++) r[i] = title(ids[i]);
+        return r;
+    }
+    public static String[] hubItemSubs(int g) {
+        int[] ids = hubGroupIds(g);
+        String[] r = new String[ids.length];
+        for (int i = 0; i < ids.length; i++) r[i] = sub(ids[i]);
+        return r;
+    }
 
     public static String[] allNames() {
         java.util.ArrayList<String> l = new java.util.ArrayList<String>();
-        for (int i = 0; i < F.length; i++) if (on((Integer) F[i][0])) l.add((String) F[i][2]);
+        for (int i = 0; i < F.length; i++) if (hubVisible((Integer) F[i][0])) l.add((String) F[i][2]);
         return l.toArray(new String[0]);
     }
     public static String[] allSubs() {
         java.util.ArrayList<String> l = new java.util.ArrayList<String>();
-        for (int i = 0; i < F.length; i++) if (on((Integer) F[i][0])) l.add((String) F[i][3]);
+        for (int i = 0; i < F.length; i++) if (hubVisible((Integer) F[i][0])) l.add((String) F[i][3]);
         return l.toArray(new String[0]);
     }
 
@@ -190,7 +240,8 @@ public final class FeatureHub {
     public static int[] pageIds(int page) {
         int[] base = new int[]{0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72};
         List<Integer> l = new ArrayList<Integer>();
-        for (int id : base) if (on(id) && pageOf(id) == page) l.add(id);
+        // v6.8：已迁到「设置」页的功能不再混进每页 ⋮ 菜单
+        for (int id : base) if (hubVisible(id) && pageOf(id) == page) l.add(id);
         int[] r = new int[l.size()];
         for (int i = 0; i < r.length; i++) r[i] = l.get(i);
         return r;
@@ -213,7 +264,7 @@ public final class FeatureHub {
             case 7: return new String[]{"关闭（用本地配置）", "开启（-u / -p 实验）", "查看说明"};
             case 21: return SiteTemplates.names();
             case 46: return new String[]{"设置 v1 接口地址", "设置执行签到端点", "设置用户 ID", "查看当前设置"};
-            case 57: return themeNames();
+            case 57: return Skin.presetNames();
             case 58: return new String[]{"关闭（纯色）", "轻微", "标准", "强玻璃"};
             case 59: return new String[]{"开启 3D 启动动画", "关闭（省电 / 加快启动）"};
             case 60: return new String[]{"通知栏显示字段", "折叠 / 展开", "通知密度", "通知栏快捷操作", "系统通知设置"};
@@ -270,12 +321,11 @@ public final class FeatureHub {
                 return "自动重连上限已设为 " + options(6)[idx];
             }
             case 7: {
-                boolean on = idx == 1;
-                // sp(a) 即 "chmlfrp"，FrpService 启动分支会读这个 key 决定
-                // EXTRA_MODE=official(-u/-p) 还是 config（v6.7 起真生效）
-                sp(a).edit().putBoolean("officialStart", on).apply();
+                // v6.8 修复：第 3 项只是「查看说明」，旧版会顺手把开关写成 false
                 if (idx == 2) return "官方参数启动会改用 -u <token> -p <隧道ID>，"
                         + "不读本机配置；仅部分内核支持，失败请切回本地配置。";
+                boolean on = idx == 1;
+                sp(a).edit().putBoolean("officialStart", on).apply();
                 return on ? "已开启官方参数启动，下次启动生效" : "已关闭，使用本地配置";
             }
             case 14: return restore(a, text);
@@ -309,8 +359,8 @@ public final class FeatureHub {
                 // v6.7：真接 Skin 预设，不再写没人读的 themeId 假开关
                 Skin.setPreset(a, idx % Skin.presetNames().length);
                 Skin.apply(a);
-                return "已切换外观主题「" + Skin.presetNames()[idx % Skin.presetNames().length]
-                        + "」（" + themeNames()[idx] + "），即时生效。";
+                return "已切换外观主题「" + Skin.presetNames()[idx]
+                        + "」，即时生效。";
             }
             case 58: return "液态玻璃装饰项已在 v6.6 移除：这类特效既不精致也拖慢弹窗，不再提供。";
             case 59: return "3D 启动特效已在 v6.6 移除：只增加耗电与启动延迟，不再提供。";
@@ -515,7 +565,7 @@ public final class FeatureHub {
     }
     private static String engineCheck(Context c) {
         StringBuilder b = new StringBuilder("引擎 / 版本自检\n\n");
-        b.append(nl("App 版本", "3.15.0"))
+        b.append(nl("App 版本", "3.16.0"))
          .append(nl("更新仓库", "lyu323/chmlfrp-launcher"))
          .append(nl("包名", c.getPackageName()));
         b.append('\n').append(kernelText(c)).append('\n').append(configInfo(c));
@@ -815,7 +865,7 @@ public final class FeatureHub {
     }
 
     private static String selfCheck(Context c) {
-        StringBuilder b = new StringBuilder("一键自检 · ChmlFrp 启动器 v3.15.0\n\n");
+        StringBuilder b = new StringBuilder("一键自检 · ChmlFrp 启动器 v3.16.0\n\n");
         b.append(deviceText()).append('\n');
         b.append(mem(c)).append('\n');
         b.append(kernelText(c)).append('\n');
@@ -888,7 +938,7 @@ public final class FeatureHub {
 
     private static String versionScan(Context c) {
         StringBuilder b = new StringBuilder("版本与架构扫描\n\n");
-        b.append(nl("App 版本", "3.15.0")).append(nl("更新仓库", "lyu323/chmlfrp-launcher"))
+        b.append(nl("App 版本", "3.16.0")).append(nl("更新仓库", "lyu323/chmlfrp-launcher"))
          .append(nl("主 ABI", Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "—"))
          .append(nl("全部 ABI", join(Build.SUPPORTED_ABIS)));
         try {
@@ -1143,7 +1193,7 @@ public final class FeatureHub {
          .append("四、事实边界\n")
          .append("  官方 API 没有的字段（邮箱 / 剩余流量 / 带宽 / 注册时间 / 节点负载）统一显示 —。\n")
          .append("  签到有人机验证码，App 不绕过；内核为第三方闭源二进制，不随源码分发。\n\n")
-         .append("版本 3.15.0 · 仓库 lyu323/chmlfrp-launcher");
+         .append("版本 3.16.0 · 仓库 lyu323/chmlfrp-launcher");
         return b.toString();
     }
     private static String license() {
@@ -1182,12 +1232,12 @@ public final class FeatureHub {
     }
     private static String versionHistory() {
         return "版本时间线\n\n"
-             + "v6.7.0  多账号加密 / 功能修复：历史完整版所有功能搬回新 UI 框架，UI 字号与弹窗优化\n"
+             + "v6.8.0  UI 重做 / 登录简化：历史完整版所有功能搬回新 UI 框架，UI 字号与弹窗优化\n"
              + "v6.3.0  功能全量排查修复：双引擎账号、真保活锁、真预检/测速/通知字段、单包合并\n"
              + "v6.2.0  真实数据回归：接回官方 API，清除写死示例值\n"
              + "v6.1.0  五页白卡 UI 框架与胶囊 Dock 重构\n"
              + "v5.1.0  双引擎完整控制台（历史功能基线）\n\n"
-             + "当前版本 3.15.0 · 更新源 lyu323/chmlfrp-launcher";
+             + "当前版本 3.16.0 · 更新源 lyu323/chmlfrp-launcher";
     }
     private static String tokenWhy() {
         return "令牌为什么会过期\n\n"

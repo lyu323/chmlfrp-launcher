@@ -415,26 +415,37 @@ public final class RefUI {
     private AlertDialogHolder card(String title) {
         final android.app.AlertDialog dlg =
                 new android.app.AlertDialog.Builder(a).create();
-        LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(cardBg());
-        box.setPadding(dp(a, 18), dp(a, 16), dp(a, 18), dp(a, 10));
+        // v6.8：外层白卡 = 固定标题 + 独立滚动内容 + 固定底部按钮。
+        // 旧版标题和「取消」都在 ScrollView 里，长列表一滚就找不到头尾。
+        LinearLayout outer = new LinearLayout(a);
+        outer.setOrientation(LinearLayout.VERTICAL);
+        outer.setBackground(cardBg());
+        outer.setPadding(dp(a, 18), dp(a, 16), dp(a, 18), dp(a, 10));
         if (title != null && title.length() > 0) {
             TextView h = tv(title, 16, TEXT, true);
             h.setPadding(0, 0, 0, dp(a, 9));
-            box.addView(h);
+            outer.addView(h);
+            View ln = new View(a);
+            ln.setBackgroundColor(LINE);
+            outer.addView(ln, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(a, 1))));
         }
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
         ScrollView sc = new ScrollView(a);
         sc.setVerticalScrollBarEnabled(false);
         sc.addView(box);
-        dlg.setView(sc, 0, 0, 0, 0);
+        outer.addView(sc, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        LinearLayout footBox = new LinearLayout(a);
+        footBox.setOrientation(LinearLayout.VERTICAL);
+        outer.addView(footBox);
+        dlg.setView(outer, 0, 0, 0, 0);
         if (dlg.getWindow() != null) {
             dlg.getWindow().setBackgroundDrawable(
                     new android.graphics.drawable.ColorDrawable(0x00000000));
-            // v6.5：遮罩由系统默认 0.32 收到 0.18，白卡更清透、不压内容
             dlg.getWindow().setDimAmount(0.18f);
         }
-        // v6.3.0：统一改成「居中卡片」，左右留 5% 边距，不再贴边铺满
         dlg.setOnShowListener(new android.content.DialogInterface.OnShowListener() {
             public void onShow(android.content.DialogInterface di) {
                 final android.view.Window w = dlg.getWindow();
@@ -443,7 +454,14 @@ public final class RefUI {
                 final int sh = a.getResources().getDisplayMetrics().heightPixels;
                 w.setLayout((int) (sw * 0.90f),
                         android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
-                // v6.6：200ms 缩放淡入，弹窗不再「啪」地硬弹出来
+                // 超过 78% 屏高就钉死高度，让 ScrollView 真正接管滚动
+                outer.post(new Runnable() {
+                    public void run() {
+                        int max = (int) (sh * 0.78f);
+                        if (outer.getMeasuredHeight() > max)
+                            w.setLayout((int) (sw * 0.90f), max);
+                    }
+                });
                 try {
                     final android.view.View cv = w.getDecorView();
                     cv.setAlpha(0f);
@@ -454,26 +472,18 @@ public final class RefUI {
                             .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
                             .start();
                 } catch (Throwable ignored) {}
-
-                w.setBackgroundDrawable(
-                        new android.graphics.drawable.ColorDrawable(0x00000000));
-                // v6.4：功能中心 73 项 / 长报告统一限高 78%，内部 ScrollView 滚动
-                w.getDecorView().post(new Runnable() {
-                    public void run() {
-                        int h = w.getDecorView().getHeight();
-                        int max = (int) (sh * 0.78f);
-                        if (h > max) w.setLayout((int) (sw * 0.90f), max);
-                    }
-                });
             }
         });
-        return new AlertDialogHolder(dlg, box);
+        return new AlertDialogHolder(dlg, box, footBox);
     }
 
     private static final class AlertDialogHolder {
         final android.app.AlertDialog dlg;
         final LinearLayout box;
-        AlertDialogHolder(android.app.AlertDialog d, LinearLayout b) { dlg = d; box = b; }
+        final LinearLayout foot;
+        AlertDialogHolder(android.app.AlertDialog d, LinearLayout b, LinearLayout f) {
+            dlg = d; box = b; foot = f;
+        }
     }
 
     private TextView cardAction(String label, View.OnClickListener l) {
@@ -499,7 +509,7 @@ public final class RefUI {
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView okv = cardAction(okLabel, ok);
         foot.addView(okv);
-        h.box.addView(foot);
+        h.foot.addView(foot);
     }
 
     public void showInput(final String title, String prefill, final InputCb cb) {
@@ -536,7 +546,7 @@ public final class RefUI {
             public void onClick(View v) { h.dlg.dismiss(); }
         });
         // 「确定」为空时隐藏右侧按钮
-        LinearLayout foot = (LinearLayout) h.box.getChildAt(h.box.getChildCount() - 1);
+        LinearLayout foot = (LinearLayout) h.foot.getChildAt(h.foot.getChildCount() - 1);
         foot.getChildAt(1).setVisibility(View.GONE);
         h.dlg.show();
     }
@@ -572,7 +582,7 @@ public final class RefUI {
         addFoot(h, "取消", "", new View.OnClickListener() {
             public void onClick(View v) { h.dlg.dismiss(); }
         });
-        LinearLayout foot = (LinearLayout) h.box.getChildAt(h.box.getChildCount() - 1);
+        LinearLayout foot = (LinearLayout) h.foot.getChildAt(h.foot.getChildCount() - 1);
         foot.getChildAt(1).setVisibility(View.GONE);
         h.dlg.show();
     }
@@ -588,7 +598,7 @@ public final class RefUI {
             public void onClick(View v) { h.dlg.dismiss(); if (onCopy != null) onCopy.run(); }
         });
         if (onCopy == null) {
-            LinearLayout foot = (LinearLayout) h.box.getChildAt(h.box.getChildCount() - 1);
+            LinearLayout foot = (LinearLayout) h.foot.getChildAt(h.foot.getChildCount() - 1);
             foot.getChildAt(1).setVisibility(View.GONE);
         }
         h.dlg.show();
@@ -660,6 +670,15 @@ public final class RefUI {
         LinearLayout wrap = new LinearLayout(a);
         wrap.setOrientation(LinearLayout.VERTICAL);
         wrap.setBackground(cardBg());
+        // v6.8：长菜单也有固定标题，滚到中段不再不知道自己在哪
+        String[] mt = {"隧道操作", "节点操作", "日志工具", "账号菜单", "设置菜单"};
+        TextView mh = tv(mt[page], 15, TEXT, true);
+        mh.setPadding(dp(a, 16), dp(a, 14), dp(a, 16), dp(a, 9));
+        wrap.addView(mh);
+        View mln = new View(a);
+        mln.setBackgroundColor(LINE);
+        wrap.addView(mln, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(a, 1))));
 
         LinearLayout list = new LinearLayout(a);
         list.setOrientation(LinearLayout.VERTICAL);
@@ -1008,149 +1027,145 @@ public final class RefUI {
     // 页 3：用户中心
     // =================================================================
     private void buildAccount(LinearLayout b) {
-        LinearLayout c = new LinearLayout(a);
-        c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(round(SOFT, 16));   // 近白底，不再整块艳蓝
+        // ---- 顶部账号卡：一眼看清登录态 ----
+        LinearLayout c = card();
         c.setPadding(dp(a, 18), dp(a, 18), dp(a, 18), dp(a, 16));
-
         LinearLayout h = new LinearLayout(a);
         h.setOrientation(LinearLayout.HORIZONTAL);
         h.setGravity(Gravity.CENTER_VERTICAL);
-        // 头像：圆形底色 + 用户名首字，不用 emoji（不同 ROM 字形不一致）
-        TextView av = tv(initial(d.account.name), 24, 0xFFFFFFFF, true);
+        TextView av = tv(initial(d.account.name), 23, 0xFFFFFFFF, true);
         av.setGravity(Gravity.CENTER);
-        av.setBackground(circle(0xFF8FA8DC));
-        h.addView(av, new LinearLayout.LayoutParams(dp(a, 62), dp(a, 62)));
+        av.setBackground(circle(d.account.loggedIn ? BLUE : 0xFF8FA8DC));
+        h.addView(av, new LinearLayout.LayoutParams(dp(a, 56), dp(a, 56)));
         LinearLayout tx = new LinearLayout(a);
         tx.setOrientation(LinearLayout.VERTICAL);
-        tx.setPadding(dp(a, 14), 0, 0, 0);
+        tx.setPadding(dp(a, 13), 0, 0, 0);
         tx.addView(tv(d.account.name.length() > 0 ? d.account.name : "未登录",
-                23, TEXT, true));
+                20, TEXT, true));
         TextView mail = tv(d.account.loggedIn
-                        ? (d.account.status.length() > 0 ? d.account.status : "已登录")
-                        : "点此登录 / 管理本机账号", 13, SUB, false);
+                        ? (d.account.status.length() > 0 ? d.account.status : "已登录，下次打开自动保持")
+                        : "登录一次，之后自动保持", 12, SUB, false);
         mail.setSingleLine(true);
         mail.setEllipsize(TextUtils.TruncateAt.END);
         tx.addView(mail);
         h.addView(tx, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        final TextView sign = tv(d.account.signText, 15,
+        final TextView sign = tv(d.account.signText, 14,
                 d.account.signed ? 0xFF8A93A0 : BLUE, true);
         sign.setBackground(d.account.signed ? round(0xFFD3DAE8, 10) : round(CARD, 10));
-        sign.setPadding(dp(a, 16), dp(a, 9), dp(a, 16), dp(a, 9));
+        sign.setPadding(dp(a, 14), dp(a, 8), dp(a, 14), dp(a, 8));
         sign.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { act.onSign(); }
         });
+        press(sign);
         h.addView(sign);
         c.addView(h);
 
-        // 8 个格子全部对应官方 /userinfo 真实字段；取不到显示 —，不填假值
-        String[][] rows = {
-            {"用户名", dash(d.account.name), "用户 ID", dash(d.account.uid)},
-            {"用户组", shortVal(d.account.group), "积分", dash(d.account.points)},
-            {"隧道数量", dash(d.account.tunnel), "当前连接", dash(d.account.conns)},
-            {"累计上行", dash(d.account.up), "累计下行", dash(d.account.down)},
-        };
-        for (int i = 0; i < rows.length; i++) {
-            LinearLayout r = new LinearLayout(a);
-            r.setOrientation(LinearLayout.HORIZONTAL);
-            r.setPadding(0, dp(a, 18), 0, 0);
-            r.addView(infoCell(rows[i][0], rows[i][1]),
-                    new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            r.addView(infoCell(rows[i][2], rows[i][3]),
-                    new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            c.addView(r);
+        if (d.account.loggedIn) {
+            // 已登录：2×2 紧凑资料，全是官方 /userinfo 真实字段
+            String[][] rows = {
+                {"用户名", dash(d.account.name), "用户 ID", dash(d.account.uid)},
+                {"用户组", shortVal(d.account.group), "积分", dash(d.account.points)},
+                {"隧道数量", dash(d.account.tunnel), "当前连接", dash(d.account.conns)},
+                {"累计上行", dash(d.account.up), "累计下行", dash(d.account.down)},
+            };
+            for (int i = 0; i < rows.length; i++) {
+                LinearLayout rr = new LinearLayout(a);
+                rr.setOrientation(LinearLayout.HORIZONTAL);
+                rr.setPadding(0, dp(a, 14), 0, 0);
+                rr.addView(infoCell(rows[i][0], rows[i][1]),
+                        new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                rr.addView(infoCell(rows[i][2], rows[i][3]),
+                        new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                c.addView(rr);
+            }
+        } else {
+            // 未登录：一句话 + 一个主按钮，不再铺 8 格「—」
+            TextView tip = tv("令牌只存本机并加密；不保存密码，不上传。", 12, SUB, false);
+            tip.setPadding(0, dp(a, 14), 0, 0);
+            c.addView(tip);
+            TextView go = tv("登录 / 切换账号", 15, 0xFFFFFFFF, true);
+            go.setGravity(Gravity.CENTER);
+            go.setBackground(round(BLUE, 12));
+            go.setPadding(dp(a, 12), dp(a, 11), dp(a, 12), dp(a, 11));
+            go.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { act.onFeature(90); }
+            });
+            press(go);
+            LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            gp.topMargin = dp(a, 14);
+            c.addView(go, gp);
         }
-        c.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { showMenu(3, -1); }
-        });
         b.addView(c, lp(0, 10));
 
-        TextView sec = tv("流量统计", 16, BLUE, true);
-        sec.setPadding(dp(a, 2), dp(a, 20), 0, dp(a, 10));
-        b.addView(sec);
-
+        // ---- 流量趋势（保留真实数据，视觉收紧） ----
+        b.addView(section("流量统计"), lp(0, 16));
         LinearLayout t = card();
-        t.setPadding(dp(a, 18), dp(a, 18), dp(a, 18), dp(a, 18));
+        t.setPadding(dp(a, 16), dp(a, 16), dp(a, 16), dp(a, 16));
         LinearLayout th = new LinearLayout(a);
         th.setOrientation(LinearLayout.HORIZONTAL);
         th.setGravity(Gravity.CENTER_VERTICAL);
-        th.addView(tv("每日用量趋势", 18, TEXT, true), new LinearLayout.LayoutParams(0,
+        th.addView(tv("每日用量趋势", 16, TEXT, true), new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        th.addView(tv("最近 7 天  ▾", 16, TEXT, false));
+        th.addView(tv("最近 7 天", 13, SUB, false));
         t.addView(th);
         long sum = 0;
         for (long x : d.daily) sum += x;
-        TextView total = tv("近 7 天累计：" + fmtBytes(sum), 15, SUB, false);
-        total.setPadding(0, dp(a, 20), 0, dp(a, 8));
+        TextView total = tv("近 7 天累计：" + fmtBytes(sum), 14, SUB, false);
+        total.setPadding(0, dp(a, 16), 0, dp(a, 6));
         t.addView(total);
         long max = 1;
         for (long x : d.daily) max = Math.max(max, x);
         for (int i = 0; i < 7; i++) {
-            LinearLayout r = new LinearLayout(a);
-            r.setOrientation(LinearLayout.HORIZONTAL);
-            r.setGravity(Gravity.CENTER_VERTICAL);
-            r.setPadding(0, dp(a, 9), 0, 0);
-            TextView dt = tv(d.dates[i], 15, TEXT, false);
-            r.addView(dt, new LinearLayout.LayoutParams(dp(a, 110),
-                    LinearLayout.LayoutParams.WRAP_CONTENT));
+            LinearLayout rr = new LinearLayout(a);
+            rr.setOrientation(LinearLayout.HORIZONTAL);
+            rr.setGravity(Gravity.CENTER_VERTICAL);
+            rr.setPadding(0, dp(a, 7), 0, 0);
+            rr.addView(tv(d.dates[i], 13, TEXT, false),
+                    new LinearLayout.LayoutParams(dp(a, 104),
+                            LinearLayout.LayoutParams.WRAP_CONTENT));
             LinearLayout barWrap = new LinearLayout(a);
             barWrap.setOrientation(LinearLayout.HORIZONTAL);
-            // v6.5：0 值只留轨道不画填充，有值才按 max 真实比例
             float w = d.daily[i] == 0 ? 0f : Math.max(6f, d.daily[i] * 100f / max);
             View bar = new View(a);
             bar.setBackground(round(BLUE, 5));
-            barWrap.addView(bar, new LinearLayout.LayoutParams(0, dp(a, 8), w));
+            barWrap.addView(bar, new LinearLayout.LayoutParams(0, dp(a, 7), w));
             View rest = new View(a);
             rest.setBackgroundColor(LINE);
             barWrap.addView(rest, new LinearLayout.LayoutParams(0, dp(a, 1), 100f - w));
-            r.addView(barWrap, new LinearLayout.LayoutParams(0,
+            rr.addView(barWrap, new LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            TextView val = tv(fmtBytes(d.daily[i]), 13, TEXT, false);
+            TextView val = tv(fmtBytes(d.daily[i]), 12, TEXT, false);
             val.setGravity(Gravity.RIGHT);
             val.setSingleLine(true);
-            r.addView(val, new LinearLayout.LayoutParams(dp(a, 86),
+            rr.addView(val, new LinearLayout.LayoutParams(dp(a, 80),
                     LinearLayout.LayoutParams.WRAP_CONTENT));
-            t.addView(r);
+            t.addView(rr);
         }
         b.addView(t, lp(0, 10));
 
-        // ---- 账户与安全（参考架构；不填任何写死的假值） ----
-        b.addView(section("账户与安全"), lp(0, 16));
-        b.addView(featureGroup("",
-            new int[]{11, 14, 15, 16},
-            new String[]{"账户访问密钥", "登录方式与状态", "修改登录密码", "实名认证"},
-            new String[]{"令牌状态（脱敏）与有效期", "OAuth / 粘贴令牌 / 面板", "前往官方面板修改", "官方未返回该字段时显示 —"},
-            new int[]{44, 43, 55, 47}), lp(0, 4));
-        b.addView(featureGroup("",
-            new int[]{11, 15, 16},
-            new String[]{"流量收支明细", "SSL 证书管理", "状态详情"},
-            new String[]{"本机累计与近 7 天趋势 / 清零", "前往官方面板证书库", "双引擎登录与刷新状态全文"},
-            new int[]{63, 55, 43}), lp(0, 8));
+        // ---- 官方资料：没数据就不摆一屏「—」 ----
+        if (d.account.officialDetail != null
+                && d.account.officialDetail.trim().length() > 0) {
+            b.addView(section("官方账号资料"), lp(0, 16));
+            b.addView(detailCard(d.account.officialDetail), lp(0, 4));
+        }
 
-        // ---- 官方数据（按官方文档全字段，不编假值） ----
-        b.addView(section("官方账号资料"), lp(0, 16));
-        b.addView(detailCard(d.account.officialDetail), lp(0, 4));
+        // ---- 账号与登录：v6.8 只留一个主入口，其余收进它的弹窗 ----
+        b.addView(section("账号与登录"), lp(0, 16));
         b.addView(featureGroup("",
             new int[]{14, 15, 11, 16},
-            new String[]{"账号密码登录（永久保持）", "官方隧道详情", "官方节点详情", "cpolar 配置详情"},
-            new String[]{"官方 /login，令牌存本机，不保存密码", "/tunnel 全字段：地址 / 端口 / 状态 / 流量",
+            new String[]{"登录 / 切换账号", "官方隧道详情", "官方节点详情", "cpolar 配置详情"},
+            new String[]{"登录一次自动保持，可存多个账号", "/tunnel 全字段：地址 / 端口 / 状态 / 流量",
                          "/node + /nodeinfo：负载 / 内存 / 在线时长", "authtoken / yml / 9200 / 4040"},
-            new int[]{80, 81, 82, 83}), lp(0, 8));
-
-        // ---- 多账号（v6.7：加密档案 + 锁屏凭据） ----
-        b.addView(section("多账号"), lp(0, 16));
+            new int[]{90, 81, 82, 83}), lp(0, 4));
         b.addView(featureGroup("",
-            new int[]{14, 15, 11, 16},
-            new String[]{"账号列表 / 切换", "保存当前账号", "添加账号", "重命名 / 管理"},
-            new String[]{"切换前需验证本机锁屏凭据", "给当前令牌起个名字存档",
-                         "账号密码登录或粘贴令牌", "档案只存本机加密库"},
-            new int[]{90, 91, 92, 93}), lp(0, 4));
-        b.addView(featureGroup("",
-            new int[]{16, 15},
-            new String[]{"安全与永久登录说明", "删除账号"},
-            new String[]{"Keystore 加密 / 密码不落盘 / 敏感操作验身份", "需锁屏凭据确认"},
-            new int[]{95, 94}), lp(0, 8));
+            new int[]{11, 15},
+            new String[]{"令牌状态", "登录方式与说明"},
+            new String[]{"脱敏显示，不展示完整令牌", "密码不落盘 / 令牌加密存本机"},
+            new int[]{44, 43}), lp(0, 8));
     }
 
     /** 多行等宽感详情卡：13sp、单行不折、细分割线，纯文本不装饰。 */
@@ -1204,6 +1219,33 @@ public final class RefUI {
                          "填 6 位 HEX，留空恢复预设", "填 6 位 HEX，留空恢复预设", "只存 App 私有目录，不上传"},
             new int[]{84, 85, 86, 87}), lp(0, 8));
 
+        // ---- 外观设置：加回「外观主题（8 套预设）」 ----
+        b.addView(featureGroup("",
+            new int[]{14, 15},
+            new String[]{"外观主题（8 套预设）", "通知栏设置"},
+            new String[]{"切换后即时生效，与外观中心同源", "折叠 / 密度 / 快捷操作 / 系统通知"},
+            new int[]{57, 60}), lp(0, 8));
+
+        // ---- v6.8：信息类从功能中心长弹窗整体迁入「设置」 ----
+        b.addView(section("设备与关于"), lp(0, 16));
+        b.addView(featureGroup("",
+            new int[]{14, 15, 11, 16, 14, 15, 11, 16},
+            new String[]{"设备详情", "架构说明", "ROM 信息", "关于与文档",
+                         "MIT 许可证", "GitHub / CHANGELOG", "隐私声明", "免责声明全文"},
+            new String[]{"Build.* 与内存 / 存储实时读取", "ROM / 内核 / 启动器三层分清楚",
+                         "厂商、指纹、安全补丁", "使用说明、功能一览、事实边界",
+                         "源码许可与内核二进制例外", "打开仓库与更新记录",
+                         "权限清单与数据流向", "第三方客户端与公网暴露风险"},
+            new int[]{47, 48, 49, 52, 54, 55, 50, 51}), lp(0, 4));
+
+        b.addView(section("令牌与签到"), lp(0, 16));
+        b.addView(featureGroup("",
+            new int[]{11, 15, 16},
+            new String[]{"令牌状态", "令牌为何过期", "签到设置"},
+            new String[]{"脱敏显示、有效期与续期状态", "有效期 / 续期 / invalid_grant 说明",
+                         "v1 地址 / 端点 / 用户 ID"},
+            new int[]{44, 45, 46}), lp(0, 4));
+
         // ---- 应用更新 ----
         b.addView(section("应用更新"), lp(0, 14));
         b.addView(featureGroup("",
@@ -1215,10 +1257,10 @@ public final class RefUI {
         // ---- 其他 ----
         b.addView(section("其他"), lp(0, 14));
         b.addView(featureGroup("",
-            new int[]{14, 15, 11, 16},
-            new String[]{"功能中心（全部历史功能）", "关于与文档", "隐私声明", "免责声明全文"},
-            new String[]{"一键自检 / 备份恢复 / 内置小站等", "使用流程与事实边界", "本机数据与权限清单", "第三方客户端与公网风险"},
-            new int[]{-1, 52, 50, 51}), lp(0, 4));
+            new int[]{14, 15},
+            new String[]{"功能中心（分类浏览）", "版本历史"},
+            new String[]{"按 6 类展开，不再一次列满一屏", "各版本时间线"},
+            new int[]{-1, 56}), lp(0, 4));
 
         // ---- 以下为 v6.4 原有内容，一字不删 ----
         b.addView(section("守护进程与保活"), lp(0, 14));
@@ -1269,7 +1311,7 @@ public final class RefUI {
         c.addView(bat);
         b.addView(c, lp(0, 10));
 
-        b.addView(section("frpc 核心管理"), lp(0, 22));
+        b.addView(section("内核与运行状态"), lp(0, 22));
         LinearLayout k = card();
         k.setPadding(dp(a, 16), dp(a, 18), dp(a, 16), dp(a, 18));
         k.addView(tv("安装状态：" + d.kernel, 18, TEXT, true));
@@ -1333,7 +1375,7 @@ public final class RefUI {
     private LinearLayout card() {
         LinearLayout l = new LinearLayout(a);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.setBackground(cardBg());   // v6.7：1px 细描边
+        l.setBackground(cardBg());   // v6.8：1px 细描边
         int p = dp(a, 16);
         l.setPadding(p, p, p, p);
         return l;
@@ -1404,9 +1446,9 @@ public final class RefUI {
     }
 
     private View section(String s) {
-        TextView t = tv(s, 14, BLUE_DK, false);
-        t.setPadding(dp(a, 4), dp(a, 12), 0, dp(a, 7));
-        t.setLetterSpacing(0.02f);
+        TextView t = tv(s, 13, BLUE_DK, false);
+        t.setPadding(dp(a, 4), dp(a, 13), 0, dp(a, 6));
+        t.setLetterSpacing(0.03f);
         return t;
     }
 
