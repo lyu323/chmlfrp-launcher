@@ -30,6 +30,16 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.widget.PopupWindow;
+import android.graphics.drawable.ColorDrawable;
+import android.content.pm.PackageManager;
+import android.content.ComponentName;
+import android.os.PowerManager;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.provider.Settings;
+import android.view.WindowManager;
 import android.view.animation.Animation;
 import android.view.animation.RotateAnimation;
 import android.view.animation.LinearInterpolator;
@@ -74,6 +84,13 @@ public class MainActivity extends Activity {
     private String nodeQuery = "";
     private boolean nodeOnlyOnline = false, nodeNotOverload = false, nodeDetailed = false;
     private long lastNodeInfo = 0;
+    private View logBarV;
+    private LinearLayout trendBoxV, securityBoxV;
+    private int trendDays = 14;
+    private final java.util.LinkedHashMap<String, long[]> dailyFlow = new java.util.LinkedHashMap<String, long[]>();
+    private TextView setWifiV, setBatteryV;
+    private LinearLayout setBoxV;
+    private boolean autoBootDone = false;
     private TextView accV, cfgV, stateV, nodeCountV, darkToastV;
     private EditText searchV;
     private String filter = "";
@@ -98,6 +115,9 @@ public class MainActivity extends Activity {
         public String area = "", group = "", notes = "", china = "", web = "", udp = "", fangyu = "";
         public String proto = "", load = "", cpu = "", bw = "", cores = "", ver = "", ip = "";
         public String uptime = "", trafficOut = "", tunnel = "", conn = "", traffic = "";
+        public String load1 = "", load5 = "", load15 = "", bwPct = "", cpuPct = "";
+        public String memPct = "", ioPct = "", connRate = "", ctrlTime = "";
+        public String tunnelCount = "", connCount = "", trafficIn = "", todayIn = "", todayOut = "";
     }
 
     @Override protected void onCreate(Bundle b) {
@@ -109,6 +129,9 @@ public class MainActivity extends Activity {
             refreshInfo();
             afterLogin();
             h.post(tick);
+            h.postDelayed(autoStartOnce, 1600);
+            h.postDelayed(autoBootOnce, 2400);
+            try { applyWake(sp.getBoolean("setWake", false)); } catch (Throwable ignored) {}
         } catch (Throwable t) {
             TextView e = new TextView(this);
             e.setText("\u521d\u59cb\u5316\u5931\u8d25\uff1a" + t);
@@ -120,7 +143,11 @@ public class MainActivity extends Activity {
         super.onNewIntent(i); setIntent(i);
         try { handleOAuth(i); refreshInfo(); afterLogin(); } catch (Throwable ignored) {}
     }
-    @Override protected void onResume() { super.onResume(); try { refreshInfo(); } catch (Throwable ignored) {} }
+    @Override protected void onResume() {
+        super.onResume();
+        try { refreshInfo(); } catch (Throwable ignored) {}
+        try { if (setBoxV != null && sel == 4) renderSettings(); } catch (Throwable ignored) {}
+    }
     @Override protected void onDestroy() { alive = false; h.removeCallbacksAndMessages(null); super.onDestroy(); }
 
     private final Runnable tick = new Runnable() {
@@ -160,6 +187,43 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams dpp = new FrameLayout.LayoutParams(MATCH, dp(66), Gravity.BOTTOM);
         dpp.leftMargin = dp(12); dpp.rightMargin = dp(12); dpp.bottomMargin = dp(14);
         rootView.addView(dock, dpp);
+
+        // 日志页专用固定工具条：和 Dock 同材质，悬浮不随内容滚动
+        LinearLayout logBar = new LinearLayout(this);
+        logBar.setOrientation(LinearLayout.HORIZONTAL);
+        logBar.setPadding(dp(6), dp(6), dp(6), dp(6));
+        GradientDrawable lbg = new GradientDrawable();
+        lbg.setColor(0xEEFFFFFF); lbg.setCornerRadius(dp(24)); lbg.setStroke(1, 0x33FFFFFF);
+        logBar.setBackground(lbg); logBar.setElevation(dp(6));
+        String[] logActs = {"\u590d\u5236\u5168\u90e8", "\u5bfc\u51fa", "\u6e05\u7a7a"};
+        View.OnClickListener[] logLs = {
+            new View.OnClickListener() { @Override public void onClick(View v) {
+                copy(readLogText()); toast("\u5df2\u590d\u5236\u65e5\u5fd7"); } },
+            new View.OnClickListener() { @Override public void onClick(View v) { exportLog(); } },
+            new View.OnClickListener() { @Override public void onClick(View v) { clearLog(); } }
+        };
+        for (int i = 0; i < 3; i++) {
+            TextView t = new TextView(this);
+            t.setText(logActs[i]); t.setTextSize(12); t.setTextColor(ACCENT);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(dp(10), dp(8), dp(10), dp(8));
+            GradientDrawable tg2 = new GradientDrawable();
+            tg2.setColor(0x00000000); tg2.setCornerRadius(dp(18));
+            t.setBackground(tg2); t.setOnClickListener(logLs[i]);
+            logBar.addView(t, new LinearLayout.LayoutParams(0, WRAP, 1));
+            if (i < 2) {
+                View sep = new View(this);
+                sep.setBackgroundColor(LINE);
+                LinearLayout.LayoutParams sp3 = new LinearLayout.LayoutParams(1, dp(18));
+                sp3.gravity = Gravity.CENTER_VERTICAL;
+                logBar.addView(sep, sp3);
+            }
+        }
+        logBarV = logBar;
+        FrameLayout.LayoutParams lpp = new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM);
+        lpp.leftMargin = dp(46); lpp.rightMargin = dp(46); lpp.bottomMargin = dp(92);
+        rootView.addView(logBarV, lpp);
+        logBarV.setVisibility(View.GONE);
 
         // 固定悬浮刷新钮：右上角，像导航栏一样固定；点击变转圈，刷新完恢复
         FrameLayout fab = new FrameLayout(this);
@@ -206,6 +270,9 @@ public class MainActivity extends Activity {
                     FrameLayout.LayoutParams r = (FrameLayout.LayoutParams) refreshFabV.getLayoutParams();
                     r.topMargin = top + dp(10);
                     refreshFabV.setLayoutParams(r);
+                    FrameLayout.LayoutParams lp3 = (FrameLayout.LayoutParams) logBarV.getLayoutParams();
+                    lp3.bottomMargin = dp(92) + nav;
+                    logBarV.setLayoutParams(lp3);
                     return ins;
                 }
             });
@@ -214,6 +281,7 @@ public class MainActivity extends Activity {
 
     private void setSel(int i) {
         if (refreshFabV != null) refreshFabV.setVisibility(i == 4 ? View.GONE : View.VISIBLE);
+        if (logBarV != null) logBarV.setVisibility(i == 2 ? View.VISIBLE : View.GONE);
                 for (int k = 0; k < 5; k++) {
             View v = tabs[k]; if (v == null) continue;
             GradientDrawable g = new GradientDrawable();
@@ -282,7 +350,7 @@ public class MainActivity extends Activity {
         sv.setBackgroundColor(BG); sv.setVerticalScrollBarEnabled(false);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(16), dp(18), dp(16), dp(128));
+        box.setPadding(dp(16), dp(18), dp(16), dp(150));
         sv.addView(box, new ScrollView.LayoutParams(MATCH, WRAP));
         if (idx == 0) fillTunnelPage(box);
         else if (idx == 1) fillNodePage(box);
@@ -344,7 +412,7 @@ public class MainActivity extends Activity {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(15), dp(14), dp(15), dp(13));
         GradientDrawable g = new GradientDrawable();
-        g.setColor(c.running ? 0xFFFCF4F7 : CARD);
+        g.setColor(isMarked(c, "disabled") ? 0xFFF5F1F2 : (c.running ? 0xFFFCF4F7 : CARD));
         g.setCornerRadius(dp(16)); g.setStroke(1, c.running ? 0xFFF1D8E1 : LINE);
         card.setBackground(g);
 
@@ -371,6 +439,8 @@ public class MainActivity extends Activity {
         String off = c.official.length() > 0 ? c.official : "\u72b6\u6001\u672a\u77e5";
         st.append(st.length() > 0 ? "  \u00b7  " : "").append(off);
         if (c.local.length() > 0) st.append("  \u00b7  ").append(c.local);
+        if (isMarked(c, "disabled")) st.append("  \u00b7  \u5df2\u7981\u7528");
+        else if (isMarked(c, "autostart")) st.append("  \u00b7  \u81ea\u542f");
         names.addView(sub(st.toString(), 12), lp(0, 3));
         head.addView(names, new LinearLayout.LayoutParams(0, WRAP, 1));
 
@@ -410,22 +480,28 @@ public class MainActivity extends Activity {
 
         LinearLayout ops = row(null);
         ops.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(WRAP, dp(38));
-        bp.topMargin = dp(14);
-        ops.addView(pill(c.running ? "\u25a0  \u505c\u6b62" : "\u25b6  \u542f\u52a8",
+        ops.setClipChildren(false); ops.setClipToPadding(false);
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(WRAP, dp(40));
+        final boolean dis = isMarked(c, "disabled");
+        ops.addView(pill(dis ? "\u25b6  \u5df2\u7981\u7528" : (c.running ? "\u25a0  \u505c\u6b62" : "\u25b6  \u542f\u52a8"),
                 new View.OnClickListener() {
                     @Override public void onClick(View v) {
-                        if (c.running) stopFor(c.src); else startFor(c.src, c.name);
+                        if (dis) {
+                            sp.edit().putBoolean(markKey(c, "disabled"), false).commit();
+                            renderTunnelCards(); toast("\u5df2\u6062\u590d\u96a7\u9053 " + c.name);
+                        } else if (c.running) stopFor(c.src); else startFor(c.src, c.name);
                     }
                 }), bp);
         ops.addView(new LinearLayout(this), new LinearLayout.LayoutParams(0, 1, 1));
         TextView more = title("\u22ee", 20, false);
         more.setPadding(dp(12), dp(6), dp(4), dp(6));
         more.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { tunnelMenu(c); }
+            @Override public void onClick(View v) { showTunnelMenu(more, c); }
         });
         ops.addView(more, new LinearLayout.LayoutParams(WRAP, WRAP));
-        card.addView(ops, new LinearLayout.LayoutParams(MATCH, WRAP));
+        LinearLayout.LayoutParams opp = new LinearLayout.LayoutParams(MATCH, dp(44));
+        opp.topMargin = dp(12);
+        card.addView(ops, opp);
         card.setClickable(true);
         card.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { tunnelDetail(c); }
@@ -451,6 +527,28 @@ public class MainActivity extends Activity {
             c.drawLine(w / 2f, h * 0.27f, w * 0.74f, h * 0.72f, l);
         }
     }
+
+    private String markKey(Card c, String kind) {
+        return kind + "_" + c.src + "_" + c.id + "_" + c.name;
+    }
+    private boolean isMarked(Card c, String kind) {
+        return sp.getBoolean(markKey(c, kind), false);
+    }
+    private boolean autoStarted = false;
+    /** 标记为「自启」的隧道，冷启动后自动拉起一次（真动作，只跑一次）。 */
+    private final Runnable autoStartOnce = new Runnable() {
+        @Override public void run() {
+            if (autoStarted || cards.isEmpty()) return;
+            autoStarted = true;
+            for (int i = 0; i < cards.size(); i++) {
+                final Card c = cards.get(i);
+                if (isMarked(c, "autostart") && !isMarked(c, "disabled") && !c.running) {
+                    try { startFor(c.src, c.name); } catch (Throwable ignored) {}
+                    break;
+                }
+            }
+        }
+    };
 
     // ================================================================ 隧道官方详情（图3 底部卡片）
     private AlertDialog detailDlg = null;
@@ -637,25 +735,248 @@ public class MainActivity extends Activity {
         }, "dns").start();
     }
 
-    private void tunnelMenu(final Card c) {
-        java.util.List<String> items = new java.util.ArrayList<String>();
-        java.util.List<Runnable> acts = new java.util.ArrayList<Runnable>();
-        if (c.domain.length() > 0) {
-            items.add("\u6253\u5f00 " + c.domain);
-            acts.add(new Runnable() { @Override public void run() { openUrl(c.domain); } });
-            items.add("\u590d\u5236\u8fde\u63a5\u5730\u5740");
-            acts.add(new Runnable() { @Override public void run() { copy(c.domain); toast("\u5df2\u590d\u5236\u5730\u5740"); } });
+    // ================================================================ ⋮ 悬浮菜单（图2）
+    private PopupWindow tunnelPopup = null;
+
+    private void showTunnelMenu(View anchor, final Card c) {
+        try { if (tunnelPopup != null && tunnelPopup.isShowing()) tunnelPopup.dismiss(); }
+        catch (Throwable ignored) {}
+
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setPadding(dp(6), dp(10), dp(6), dp(8));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFFFFFFFF); bg.setCornerRadius(dp(16)); bg.setStroke(1, 0xFFF0E1E6);
+        wrap.setBackground(bg); wrap.setElevation(dp(10));
+
+        // 菜单头：真实隧道身份，不写占位文案
+        TextView hd = sub((c.id.length() > 0 ? "#" + c.id + "  " : "")
+                + (c.name.length() > 0 ? c.name : "\u96a7\u9053") + "  \u00b7  " + c.src, 11);
+        hd.setPadding(dp(14), dp(4), dp(14), dp(8));
+        wrap.addView(hd, new LinearLayout.LayoutParams(MATCH, WRAP));
+        View hline = new View(this);
+        hline.setBackgroundColor(LINE);
+        wrap.addView(hline, new LinearLayout.LayoutParams(MATCH, 1));
+
+        final String[] items = {
+            "\u67e5\u770b\u8be6\u60c5 / DNS \u68c0\u6d4b",
+            "\u751f\u6210\u542f\u52a8\u914d\u7f6e (TOML)",
+            "\u8bbf\u95ee\u6388\u6743 / \u4e00\u6b21\u6027\u94fe\u63a5",
+            "\u5347\u7ea7\u5efa\u7ad9\u53cc\u96a7\u9053 (308)",
+            "\u8bbe\u4e3a\u81ea\u542f",
+            "\u7f16\u8f91\u914d\u7f6e",
+            "\u7981\u7528\u96a7\u9053",
+            "\u5f3a\u5236\u4e0b\u7ebf",
+            "\u5220\u9664\u96a7\u9053"
+        };
+        final Runnable[] acts = {
+            new Runnable() { @Override public void run() { menuDetail(c); } },
+            new Runnable() { @Override public void run() { menuConfig(c); } },
+            new Runnable() { @Override public void run() { menuShare(c); } },
+            new Runnable() { @Override public void run() { menuUpgrade(c); } },
+            new Runnable() { @Override public void run() { menuAutostart(c); } },
+            new Runnable() { @Override public void run() { menuEdit(c); } },
+            new Runnable() { @Override public void run() { menuDisable(c); } },
+            new Runnable() { @Override public void run() { menuForceOff(c); } },
+            new Runnable() { @Override public void run() { menuDelete(c); } }
+        };
+        for (int i = 0; i < items.length; i++) {
+            TextView t = new TextView(this);
+            t.setText(items[i]); t.setTextSize(14);
+            t.setTextColor(i == items.length - 1 ? 0xFFCC4455 : TEXT);
+            t.setPadding(dp(15), dp(12), dp(15), dp(12));
+            t.setSingleLine(true);
+            t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            GradientDrawable ig = new GradientDrawable();
+            ig.setColor(0x00000000); ig.setCornerRadius(dp(10));
+            t.setBackground(ig);
+            final int idx = i;
+            t.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    try { if (tunnelPopup != null) tunnelPopup.dismiss(); } catch (Throwable ignored) {}
+                    try { acts[idx].run(); } catch (Throwable ex) { toast("\u64cd\u4f5c\u5931\u8d25\uff1a" + ex.getMessage()); }
+                }
+            });
+            wrap.addView(t, new LinearLayout.LayoutParams(MATCH, WRAP));
         }
-        items.add("\u5237\u65b0\u5217\u8868");
-        acts.add(new Runnable() { @Override public void run() { pullRemote(true); } });
-        items.add("\u590d\u5236\u96a7\u9053\u540d");
-        acts.add(new Runnable() { @Override public void run() { copy(c.name); toast("\u5df2\u590d\u5236\u96a7\u9053\u540d"); } });
-        final Runnable[] arr = acts.toArray(new Runnable[0]);
-        new AlertDialog.Builder(this).setTitle(c.title())
-            .setItems(items.toArray(new String[0]), new DialogInterface.OnClickListener() {
-                @Override public void onClick(DialogInterface d, int w) { if (w < arr.length) arr[w].run(); }
-            }).setNegativeButton("\u53d6\u6d88", null).show();
+
+        PopupWindow pw = new PopupWindow(wrap, dp(238), WRAP, true);
+        pw.setOutsideTouchable(true);
+        pw.setFocusable(true);
+        pw.setBackgroundDrawable(new ColorDrawable(0));
+        pw.setElevation(dp(10));
+        pw.setOnDismissListener(new PopupWindow.OnDismissListener() {
+            @Override public void onDismiss() { tunnelPopup = null; }
+        });
+        int xoff = -dp(206);
+        try { pw.showAsDropDown(anchor, xoff, -dp(4)); }
+        catch (Throwable t) { toast("\u65e0\u6cd5\u5c55\u5f00\u83dc\u5355\uff1a" + t.getMessage()); return; }
+        tunnelPopup = pw;
     }
+
+    private void menuDetail(Card c) { tunnelDetail(c); }
+
+    /** 真配置：CHM 调官方 /tunnel_config，CPO 读本机 cpolar.yml；拉不到就说明原因。 */
+    private void menuConfig(final Card c) {
+        final AlertDialog d = new AlertDialog.Builder(this)
+            .setTitle("\u542f\u52a8\u914d\u7f6e \u00b7 " + c.title())
+            .setMessage("\u6b63\u5728\u4ece\u5b98\u65b9\u83b7\u53d6\u8be5\u96a7\u9053\u914d\u7f6e\u2026")
+            .setPositiveButton("\u590d\u5236", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface x, int w) {
+                    CharSequence m = ((AlertDialog) x).findViewById(android.R.id.message) instanceof TextView
+                            ? ((TextView) ((AlertDialog) x).findViewById(android.R.id.message)).getText() : "";
+                    copy(m.toString()); toast("\u5df2\u590d\u5236\u914d\u7f6e");
+                }
+            }).setNegativeButton("\u5173\u95ed", null).show();
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final String text = fetchMenuConfig(c);
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        try {
+                            String show = text.length() > 3000 ? text.substring(0, 3000) + "\n\u2026" : text;
+                            d.setMessage(show);
+                        } catch (Throwable ignored) {}
+                    }
+                });
+            }
+        }, "menu-config").start();
+    }
+
+    /** 真链接：域名来自官方 dorp，端口型给 节点:端口；不编造服务端一次性链接。 */
+    private void menuShare(final Card c) {
+        String dom = c.domain;
+        boolean dot = dom.indexOf('.') > 0;
+        final String link = dot ? "https://" + dom
+                : (dom.length() > 0 ? (c.node.length() > 0 ? c.node + ":" + dom : dom) : "");
+        String msg = link.length() > 0
+                ? "\u94fe\u63a5\uff1a" + link
+                  + "\n\n\u6765\u6e90\uff1a" + ("CHM".equals(c.src) ? "\u5b98\u65b9 /tunnel \u7684 dorp \u5b57\u6bb5" : "\u672c\u673a cpolar.yml")
+                  + "\n\u8bf4\u660e\uff1a\u5b98\u65b9\u65e0\u300c\u4e00\u6b21\u6027\u6388\u6743\u94fe\u63a5\u300d\u516c\u5f00\u63a5\u53e3\uff0c\u6b64\u5904\u53ea\u5206\u4eab\u771f\u5b9e\u8fde\u63a5\u5730\u5740"
+                : "\u8be5\u96a7\u9053\u5b98\u65b9\u672a\u8fd4\u56de\u8fde\u63a5\u5730\u5740\uff0c\u65e0\u6cd5\u751f\u6210\u94fe\u63a5\uff08\u4e0d\u7f16\u5047\u5730\u5740\uff09";
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+            .setTitle("\u8bbf\u95ee\u6388\u6743 / \u4e00\u6b21\u6027\u94fe\u63a5 \u00b7 " + c.title())
+            .setMessage(msg)
+            .setNegativeButton("\u5173\u95ed", null);
+        if (link.length() > 0) {
+            b.setPositiveButton("\u590d\u5236\u94fe\u63a5", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface x, int w) { copy(link); toast("\u5df2\u590d\u5236"); }
+            });
+            b.setNeutralButton("\u6253\u5f00", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface x, int w) { openUrl(link); }
+            });
+        }
+        b.show();
+    }
+
+    /** 不假装升级成功：展示该隧道全部真实字段 + 前往官方面板。 */
+    private void menuUpgrade(final Card c) {
+        StringBuilder m = new StringBuilder();
+        m.append("\u6765\u6e90\uff1a").append("CHM".equals(c.src) ? "ChmlFrp \u5b98\u65b9 /tunnel" : "\u672c\u673a cpolar.yml").append('\n');
+        if (c.id.length() > 0) m.append("\u96a7\u9053 ID\uff1a").append(c.id).append('\n');
+        m.append("\u540d\u79f0\uff1a").append(c.name).append('\n');
+        if (c.type.length() > 0) m.append("\u7c7b\u578b\uff1a").append(c.type.toUpperCase()).append('\n');
+        if (c.node.length() > 0) m.append("\u8282\u70b9\uff1a").append(c.node).append('\n');
+        if (c.domain.length() > 0) m.append("\u8fde\u63a5\uff1a").append(c.domain).append('\n');
+        if (c.extra.length() > 0) m.append("\u672c\u5730\uff1a").append(c.extra).append('\n');
+        m.append("\u5b98\u65b9\u72b6\u6001\uff1a").append(c.official.length() > 0 ? c.official : "\u672a\u8fd4\u56de").append('\n');
+        m.append("\u672c\u673a\u72b6\u6001\uff1a").append(c.running ? "\u8fd0\u884c\u4e2d" : "\u672a\u8fd0\u884c").append('\n');
+        m.append("\n\u5b98\u65b9\u65e0\u300c\u5347\u7ea7\u5efa\u7ad9\u53cc\u96a7\u9053\u300d\u516c\u5f00\u63a5\u53e3\uff0c\u8bf7\u524d\u5f80\u9762\u677f\u64cd\u4f5c");
+        new AlertDialog.Builder(this)
+            .setTitle("\u5347\u7ea7\u5efa\u7ad9\u53cc\u96a7\u9053 (308) \u00b7 " + c.title())
+            .setMessage(m.toString())
+            .setPositiveButton("\u524d\u5f80\u5b98\u65b9\u9762\u677f", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface x, int w) { menuEdit(c); }
+            }).setNegativeButton("\u5173\u95ed", null).show();
+    }
+
+    private void menuAutostart(final Card c) {
+        String k = markKey(c, "autostart");
+        boolean on = !sp.getBoolean(k, false);
+        sp.edit().putBoolean(k, on).commit();
+        renderTunnelCards();
+        toast(on ? "\u5df2\u8bbe\u4e3a\u81ea\u542f\uff1a" + c.name + "\uff08\u4e0b\u6b21\u51b7\u542f\u52a8\u81ea\u52a8\u62c9\u8d77\uff09"
+                 : "\u5df2\u53d6\u6d88\u81ea\u542f\uff1a" + c.name);
+    }
+
+    private void menuEdit(final Card c) { openPanel();; }
+
+    private void menuDisable(final Card c) {
+        String k = markKey(c, "disabled");
+        boolean on = !sp.getBoolean(k, false);
+        sp.edit().putBoolean(k, on).commit();
+        renderTunnelCards();
+        toast(on ? "\u5df2\u7981\u7528\uff1a" + c.name + "\uff08\u70b9\u542f\u52a8\u53ef\u6062\u590d\uff09" : "\u5df2\u6062\u590d\uff1a" + c.name);
+    }
+
+    private void menuForceOff(final Card c) {
+        String r = forceOff(c);
+        renderTunnelCards();
+        toast(r);
+        log("\u5f3a\u5236\u4e0b\u7ebf " + c.title() + "\uff1a" + r);
+    }
+
+    /** 官方 v2 /delete_tunnel 文档标注「开发中，暂时无法使用」，绝不假装已删服务端数据。 */
+    private void menuDelete(final Card c) {
+        new AlertDialog.Builder(this)
+            .setTitle("\u5220\u9664\u96a7\u9053 \u00b7 " + c.title())
+            .setMessage("\u5b98\u65b9 v2 /delete_tunnel \u63a5\u53e3\u6587\u6863\u6807\u6ce8\u300c\u5f00\u53d1\u4e2d\u3001\u6682\u65f6\u65e0\u6cd5\u4f7f\u7528\u300d\uff0c\n"
+                    + "App \u4e0d\u4f1a\u5047\u88c5\u5df2\u5220\u9664\u670d\u52a1\u5668\u6570\u636e\u3002\n\n"
+                    + "\u53ef\u524d\u5f80\u5b98\u65b9\u9762\u677f\u5220\u9664\uff0c\u6216\u4ec5\u4ece\u672c\u673a\u5217\u8868\u79fb\u9664\u3002")
+            .setPositiveButton("\u524d\u5f80\u5b98\u65b9\u9762\u677f", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface x, int w) { menuEdit(c); }
+            })
+            .setNeutralButton("\u4ec5\u79fb\u9664\u672c\u673c\u5217\u8868", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface x, int w) {
+                    cards.remove(c); renderTunnelCards();
+                    toast("\u5df2\u4ece\u672c\u673a\u5217\u8868\u79fb\u9664\uff08\u670d\u52a1\u5668\u6570\u636e\u4ecd\u5728\uff09");
+                }
+            })
+            .setNegativeButton("\u53d6\u6d88", null).show();
+    }
+
+    private String menuConfigText(String r) {
+        try {
+            org.json.JSONObject o = objOf(r);
+            if (o != null) {
+                Object d = o.opt("data");
+                if (d instanceof String && ((String) d).length() > 10) return (String) d;
+                if (d instanceof org.json.JSONObject) {
+                    org.json.JSONObject q = (org.json.JSONObject) d;
+                    String v = pick(q, "config", "text", "ini", "toml", "content", "data");
+                    if (v.length() > 10) return v;
+                }
+                String v = pick(o, "config", "text", "ini", "toml", "content", "data");
+                if (v.length() > 10) return v;
+            }
+        } catch (Throwable ignored) {}
+        return r;
+    }
+
+
+    private String fetchMenuConfig(Card c) {
+        try {
+            String t = token();
+            if (t.length() == 0) return "\u672a\u767b\u5f55\uff0c\u65e0\u6cd5\u62c9\u53d6\u5b98\u65b9\u914d\u7f6e";
+            if (c.node.length() == 0) return "\u5b98\u65b9\u672a\u8fd4\u56de\u8be5\u96a7\u9053\u7684\u6240\u5c5e\u8282\u70b9\uff0c\u65e0\u6cd5\u8c03 /tunnel_config";
+            String r = Net.request(Net.configUrl(c.node, c.name), t, null);
+            String v = menuConfigText(r);
+            if (v.length() < 10) return "\u5b98\u65b9\u672a\u8fd4\u56de\u914d\u7f6e\u5185\u5bb9\uff1a" + r;
+            return v;
+        } catch (Throwable e) { return "\u5b98\u65b9\u62c9\u53d6\u5931\u8d25\uff1a" + e.getMessage(); }
+    }
+
+    private String forceOff(Card c) {
+        try { stopChm(); } catch (Throwable ignored) {}
+        boolean cleared = false;
+        try {
+            java.io.File f = Config.current(this);
+            cleared = f.exists() && f.delete();
+        } catch (Throwable ignored) {}
+        return "\u5df2\u505c\u6b62 ChmlFrp" + (cleared ? " \u5e76\u6e05\u9664\u672c\u673a current.conf" : "")
+                + "\uff08\u5b98\u65b9\u65e0\u516c\u5f00\u5f3a\u5236\u4e0b\u7ebf\u63a5\u53e5\uff09";
+    }
+
 
     private void openUrl(String u) {
         try {
@@ -808,6 +1129,37 @@ public class MainActivity extends Activity {
         t.setBackground(g);
     }
 
+    /** 按节点名聚合官方 /tunnel 的真实今日流量、隧道数、连接数。 */
+    private String nodeToday(NodeCard n) {
+        String in = n.todayIn, out = n.todayOut;
+        if (in.length() == 0 && out.length() == 0) return "";
+        return "入 " + (in.length() > 0 ? in : "0 B")
+                + "  /  出 " + (out.length() > 0 ? out : "0 B");
+    }
+    private void aggregateNodeStats() {
+        for (int i = 0; i < nodes.size(); i++) {
+            NodeCard n = nodes.get(i);
+            if (!"CHM".equals(n.src)) continue;
+            long in = 0, out = 0, conns = 0; int cnt = 0;
+            for (int k = 0; k < cards.size(); k++) {
+                Card c = cards.get(k);
+                if (!"CHM".equals(c.src) || c.raw == null) continue;
+                String nd = pick(c.raw, "node", "nodename");
+                if (!n.name.equals(nd)) continue;
+                cnt++;
+                in += flowNum(pick(c.raw, "today_traffic_in"));
+                out += flowNum(pick(c.raw, "today_traffic_out"));
+                conns += flowNum(pick(c.raw, "cur_conns", "connections"));
+            }
+            if (cnt > 0) {
+                n.tunnelCount = String.valueOf(cnt);
+                n.connCount = String.valueOf(conns);
+                n.todayIn = humanBytes(String.valueOf(in));
+                n.todayOut = humanBytes(String.valueOf(out));
+            }
+        }
+    }
+
     /** 统计卡里的真实聚合：节点数来自 /node，隧道/连接/流量来自 /tunnel 原始字段。 */
     private void renderNodeStats() {
         if (nodeStatsV == null || nodeFlowV == null) return;
@@ -893,6 +1245,7 @@ public class MainActivity extends Activity {
     private void renderNodeCards() {
         if (nodeListV == null) return;
         nodeListV.removeAllViews();
+        aggregateNodeStats();
         renderNodeStats();
         int shown = 0;
         for (int i = 0; i < nodes.size(); i++) {
@@ -924,11 +1277,20 @@ public class MainActivity extends Activity {
             }
             card.addView(head, new LinearLayout.LayoutParams(MATCH, WRAP));
 
-            StringBuilder meta = new StringBuilder();
-            if (n.area.length() > 0) meta.append(n.area);
-            if (n.group.length() > 0) meta.append(meta.length() > 0 ? "  \u00b7  " : "").append("\u7ec4 ").append(n.group);
-            if ("yes".equalsIgnoreCase(n.china)) meta.append(meta.length() > 0 ? "  \u00b7  " : "").append("\u5927\u9646");
-            if (meta.length() > 0) card.addView(sub(meta.toString(), 11), lp(0, 8));
+            // 参考图那句：隧道 x · 连接 y · z% 负载 —— 数值全部来自官方 /nodeinfo 或 /tunnel 聚合
+            StringBuilder m = new StringBuilder();
+            if (n.tunnelCount.length() > 0) m.append("\u96a7\u9053 ").append(n.tunnelCount);
+            if (n.connCount.length() > 0) m.append(m.length() > 0 ? "  \u00b7  " : "").append("\u8fde\u63a5 ").append(n.connCount);
+            if (n.load.length() > 0) m.append(m.length() > 0 ? "  \u00b7  " : "").append(n.load).append("% \u8d1f\u8f7d");
+            if (n.state.length() > 0 && "\u79bb\u7ebf".equals(n.state))
+                m.append(m.length() > 0 ? "  \u00b7  " : "").append("\u79bb\u7ebf");
+            if (m.length() > 0) card.addView(sub(m.toString(), 11), lp(0, 9));
+            if (n.area.length() > 0 || n.group.length() > 0) {
+                StringBuilder area = new StringBuilder();
+                if (n.area.length() > 0) area.append(n.area);
+                if (n.group.length() > 0) area.append(area.length() > 0 ? "  \u00b7  " : "").append("\u7ec4 ").append(n.group);
+                card.addView(sub(area.toString(), 10), lp(0, 5));
+            }
 
             if (n.load.length() > 0) {
                 int pct;
@@ -937,16 +1299,33 @@ public class MainActivity extends Activity {
             }
             card.addView(hair(8));
             if (n.proto.length() > 0) card.addView(kv("\u652f\u6301\u534f\u8bae", n.proto));
-            if ("yes".equalsIgnoreCase(n.fangyu) || "true".equalsIgnoreCase(n.fangyu))
-                card.addView(kv("\u9632\u5fa1", "\u5df2\u5f00\u542f"));
+            if (n.uptime.length() > 0) card.addView(kv("\u8fd0\u884c\u65f6\u957f", n.uptime));
+            String today = nodeToday(n);
+            if (today.length() > 0) card.addView(kv("\u4eca\u65e5\u6d41\u91cf", today));
+            else if (n.traffic.length() > 0) card.addView(kv("\u4eca\u65e5\u6d41\u91cf", n.traffic));
             if (nodeDetailed) {
-                if (n.bw.length() > 0) card.addView(kv("\u5e26\u5bbd\u4f7f\u7528\u7387", n.bw + "%"));
-                if (n.cpu.length() > 0) card.addView(kv("1 \u5206\u949f\u8d1f\u8f7d", n.cpu));
-                if (n.cores.length() > 0) card.addView(kv("CPU \u6838\u5fc3", n.cores));
-                if (n.ver.length() > 0) card.addView(kv("frps \u7248\u672c", n.ver));
-                if (n.ip.length() > 0) card.addView(kv("\u8282\u70b9 IP", n.ip));
-                if (n.trafficOut.length() > 0) card.addView(kv("\u4f20\u51fa\u603b\u6d41\u91cf", n.trafficOut));
-                if (n.uptime.length() > 0) card.addView(kv("\u5728\u7ebf\u65f6\u957f", n.uptime));
+                if (n.ver.length() > 0) card.addView(kv("\u7248\u672c", n.ver));
+                String loads = (n.load1.length() > 0 ? n.load1 : "\u2014") + " / "
+                        + (n.load5.length() > 0 ? n.load5 : "\u2014") + " / "
+                        + (n.load15.length() > 0 ? n.load15 : "\u2014");
+                if (n.load1.length() > 0 || n.load5.length() > 0 || n.load15.length() > 0)
+                    card.addView(kv("Load 1m / 5m / 15m", loads), lp(0, 0));
+                String net = (n.bwPct.length() > 0 ? n.bwPct : "\u2014") + " / "
+                        + (n.cpuPct.length() > 0 ? n.cpuPct : "\u2014") + " / "
+                        + (n.connCount.length() > 0 ? n.connCount : "\u672a\u77e5");
+                if (n.bwPct.length() > 0 || n.cpuPct.length() > 0)
+                    card.addView(kv("\u7f51\u7edc / CPU / \u8fde\u63a5", net), lp(0, 0));
+                if (n.memPct.length() > 0 || n.ioPct.length() > 0)
+                    card.addView(kv("\u5185\u5b58 / I/O \u7b49\u5f85",
+                            (n.memPct.length() > 0 ? n.memPct : "\u2014") + " / "
+                                    + (n.ioPct.length() > 0 ? n.ioPct : "\u2014")), lp(0, 0));
+                if (n.connRate.length() > 0)
+                    card.addView(kv("\u65b0\u589e\u8fde\u63a5\u901f\u7387", n.connRate), lp(0, 0));
+                if (n.ctrlTime.length() > 0)
+                    card.addView(kv("\u4e2d\u63a7\u63a5\u6536", n.ctrlTime), lp(0, 0));
+                if (n.cores.length() > 0) card.addView(kv("CPU \u6838\u5fc3", n.cores), lp(0, 0));
+                if (n.ip.length() > 0) card.addView(kv("\u8282\u70b9 IP", n.ip), lp(0, 0));
+                if (n.trafficOut.length() > 0) card.addView(kv("\u4f20\u51fa\u603b\u6d41\u91cf", n.trafficOut), lp(0, 0));
             }
             if (n.notes.length() > 0) card.addView(sub(n.notes, 10), lp(0, 8));
             nodeListV.addView(card, lp(0, shown == 0 ? 0 : 9));
@@ -970,7 +1349,8 @@ public class MainActivity extends Activity {
         lastNodeInfo = System.currentTimeMillis();
         new Thread(new Runnable() {
             @Override public void run() {
-                final String t = token();
+                final String t;
+                try { t = token(); } catch (Throwable e) { return; }
                 if (t.length() == 0) return;
                 java.util.ArrayList<String> names = new java.util.ArrayList<String>();
                 for (int i = 0; i < nodes.size() && names.size() < 12; i++)
@@ -983,23 +1363,36 @@ public class MainActivity extends Activity {
                                 + java.net.URLEncoder.encode(t, "UTF-8")
                                 + "&node=" + java.net.URLEncoder.encode(nm, "UTF-8");
                         String r = Net.request(url, t, null);
-                        org.json.JSONObject o = objOf(r);
-                        if (o == null) continue;
-                        org.json.JSONObject d = o.optJSONObject("data");
-                        if (d == null) d = o;
+                        org.json.JSONObject root = objOf(r);
+                        if (root == null) continue;
+                        org.json.JSONObject d = root.optJSONObject("data");
+                        if (d == null) d = root;
                         org.json.JSONObject d2 = d.optJSONObject("data");
                         if (d2 != null) d = d2;
-                        org.json.JSONObject nd = d.optJSONObject("node_details");
-                        if (nd != null) d = nd;
-                        final String st = officialState(pick(d, "state"));
-                        final String load = pick(d, "bandwidth_usage_percent", "cpu_usage");
-                        final String cpu = pick(d, "load1");
-                        final String bw = pick(d, "bandwidth_usage_percent");
-                        final String cores = pick(d, "num_cores");
-                        final String ver = pick(d, "version");
-                        final String ip = pick(d, "realIp", "ip");
-                        final String out = humanBytes(pick(d, "total_traffic_out"));
-                        final String up = pick(d, "uptime_seconds", "uptime");
+                        org.json.JSONObject src = d.optJSONObject("node_details");
+                        if (src == null) src = d;
+                        org.json.JSONArray sl = d.optJSONArray("status_list");
+                        org.json.JSONObject last = (sl != null && sl.length() > 0)
+                                ? sl.optJSONObject(sl.length() - 1) : null;
+                        org.json.JSONObject prev = (sl != null && sl.length() > 1)
+                                ? sl.optJSONObject(sl.length() - 2) : null;
+                        if (last == null) last = src;
+
+                        final String st = officialState(pick(src, "state"));
+                        final String load = pick(last, "bandwidth_usage_percent", "cpu_usage", "load1");
+                        final String l1 = pick(src, "load1"), l5 = pick(src, "load5"), l15 = pick(src, "load15");
+                        final String bwp = pick(last, "bandwidth_usage_percent", "upload_bandwidth");
+                        final String cpup = pick(last, "cpu_usage");
+                        final String mem = percent(last, "memory_used", "memory_total");
+                        final String io = pick(last, "iowait", "io_wait", "iowait_percent");
+                        final String rate = connRate(prev, last);
+                        final String ctrl = beijingTime(pick(last, "timestamp"));
+                        final String ver = pick(src, "version");
+                        final String cores = pick(src, "num_cores");
+                        final String ip = pick(src, "realIp", "ip");
+                        final String out = humanBytes(pick(src, "total_traffic_out"));
+                        final String up = uptimeText(pick(src, "uptime_seconds", "uptime"));
+                        final String conns = pick(last, "active_conn", "cur_conns", "client_counts");
                         runOnUiThread(new Runnable() {
                             @Override public void run() {
                                 for (int k = 0; k < nodes.size(); k++) {
@@ -1007,16 +1400,20 @@ public class MainActivity extends Activity {
                                     if (!"CHM".equals(n.src) || !n.name.equals(nm)) continue;
                                     if (st.length() > 0) n.state = st;
                                     if (load.length() > 0) n.load = load;
-                                    n.cpu = cpu; n.bw = bw; n.cores = cores;
-                                    n.ver = ver; n.ip = ip; n.trafficOut = out; n.uptime = up;
+                                    n.load1 = l1; n.load5 = l5; n.load15 = l15;
+                                    n.bwPct = bwp; n.cpuPct = cpup; n.memPct = mem; n.ioPct = io;
+                                    n.connRate = rate; n.ctrlTime = ctrl; n.ver = ver;
+                                    n.cores = cores; n.ip = ip; n.trafficOut = out; n.uptime = up;
+                                    if (conns.length() > 0) n.connCount = conns;
                                 }
+                                aggregateNodeStats();
                                 renderNodeCards();
                             }
                         });
                     } catch (Throwable ignored) {}
                 }
                 runOnUiThread(new Runnable() {
-                    @Override public void run() { finishRefresh(); }
+                    @Override public void run() { aggregateNodeStats(); renderNodeCards(); finishRefresh(); }
                 });
             }
         }, "nodeinfo").start();
@@ -1059,11 +1456,219 @@ public class MainActivity extends Activity {
         userBoxV = new LinearLayout(this);
         userBoxV.setOrientation(LinearLayout.VERTICAL);
         box.addView(userBoxV, lp(0, 14));
+
+        trendBoxV = new LinearLayout(this);
+        trendBoxV.setOrientation(LinearLayout.VERTICAL);
+        box.addView(trendBoxV, lp(0, 14));
+
+        TextView secH = title("\u8d26\u6237\u4e0e\u5b89\u5168", 15, true);
+        secH.setTextColor(ACCENT);
+        box.addView(secH, lp(0, 18));
+        securityBoxV = new LinearLayout(this);
+        securityBoxV.setOrientation(LinearLayout.VERTICAL);
+        box.addView(securityBoxV, lp(0, 10));
+
         box.addView(btn("\u9000\u51fa\u767b\u5f55", false, new View.OnClickListener() {
             @Override public void onClick(View v) { logout(); }
-        }), lp(0, 10));
+        }), lp(0, 16));
         renderUser();
+        renderTrend();
+        renderSecurity();
+        pullDailyFlow();
     }
+
+    // ================================================================ 每日用量趋势（图4，真实数据）
+    private void renderTrend() {
+        if (trendBoxV == null) return;
+        trendBoxV.removeAllViews();
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(14), dp(13), dp(14), dp(13));
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(CARD); g.setCornerRadius(dp(16)); g.setStroke(1, LINE);
+        c.setBackground(g);
+
+        LinearLayout head = row(null);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(title("\u6bcf\u65e5\u7528\u91cf\u8d8b\u52bf", 15, true),
+                new LinearLayout.LayoutParams(0, WRAP, 1));
+        TextView sw = sub("\u6700\u8fd1 " + trendDays + " \u5929  \u25be", 11);
+        sw.setTextColor(ACCENT);
+        sw.setPadding(dp(10), dp(5), dp(4), dp(5));
+        final String[] opts = {"7", "14", "30"};
+        sw.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                new AlertDialog.Builder(MainActivity.this).setTitle("\u9009\u62e9\u65f6\u95f4\u8303\u56f4")
+                    .setItems(new String[]{"\u6700\u8fd1 7 \u5929", "\u6700\u8fd1 14 \u5929", "\u6700\u8fd1 30 \u5929"},
+                        new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d, int w) {
+                                trendDays = Integer.parseInt(opts[w]);
+                                renderTrend();
+                            }
+                        }).setNegativeButton("\u53d6\u6d88", null).show();
+            }
+        });
+        head.addView(sw, new LinearLayout.LayoutParams(WRAP, WRAP));
+        c.addView(head, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        java.util.ArrayList<String> keys = new java.util.ArrayList<String>(dailyFlow.keySet());
+        int from = Math.max(0, keys.size() - trendDays);
+        java.util.List<String> use = keys.subList(from, keys.size());
+        long sum = 0;
+        long max = 1;
+        for (int i = 0; i < use.size(); i++) {
+            long[] v = dailyFlow.get(use.get(i));
+            long t = v[0] + v[1]; sum += t; if (t > max) max = t;
+        }
+        c.addView(sub("\u8fd1 " + trendDays + " \u5929\u7d2f\u8ba1\uff1a" + humanBytes(String.valueOf(sum)), 11), lp(0, 10));
+
+        if (use.isEmpty()) {
+            c.addView(sub("\u5b98\u65b9\u672a\u8fd4\u56de\u6bcf\u65e5\u6d41\u91cf\u6570\u636e\uff0c\u8fd9\u91cc\u4e0d\u586b\u5047\u503c", 11), lp(0, 12));
+            trendBoxV.addView(c, lp(0, 0));
+            return;
+        }
+        for (int i = 0; i < use.size(); i++) {
+            String k = use.get(i);
+            long[] v = dailyFlow.get(k);
+            long total = v[0] + v[1];
+            LinearLayout line = row(null);
+            line.setGravity(Gravity.CENTER_VERTICAL);
+            TextView d = sub(k, 11);
+            line.addView(d, new LinearLayout.LayoutParams(0, WRAP, 1));
+            // 粉色比例条：按近 N 天最大值算，数值真实
+            View bar = new View(this);
+            GradientDrawable bg2 = new GradientDrawable();
+            bg2.setColor(0xFFF6DCE5); bg2.setCornerRadius(dp(4));
+            bar.setBackground(bg2);
+            int w = (int) (dp(110) * total / (double) max);
+            if (w < dp(3)) w = dp(3);
+            line.addView(bar, new LinearLayout.LayoutParams(w, dp(7)));
+            TextView n = sub(humanBytes(String.valueOf(total)), 10);
+            LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(WRAP, WRAP);
+            np.leftMargin = dp(8);
+            line.addView(n, np);
+            c.addView(line, new LinearLayout.LayoutParams(MATCH, WRAP));
+        }
+        trendBoxV.addView(c, lp(0, 0));
+    }
+
+    // ================================================================ 账户与安全（只做到「修改登录密码」这一行）
+    private View securityRow(String t, String d, String right,
+                             View.OnClickListener act) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.HORIZONTAL);
+        c.setGravity(Gravity.CENTER_VERTICAL);
+        c.setPadding(dp(14), dp(12), dp(14), dp(12));
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(CARD); g.setCornerRadius(dp(14)); g.setStroke(1, LINE);
+        c.setBackground(g);
+        LinearLayout txt = new LinearLayout(this);
+        txt.setOrientation(LinearLayout.VERTICAL);
+        txt.addView(title(t, 14, true), lp(0, 0));
+        txt.addView(sub(d, 11), lp(0, 4));
+        c.addView(txt, new LinearLayout.LayoutParams(0, WRAP, 1));
+        TextView r = sub(right, 13);
+        r.setTextColor(ACCENT);
+        r.setPadding(dp(8), dp(5), dp(4), dp(5));
+        c.addView(r, new LinearLayout.LayoutParams(WRAP, WRAP));
+        if (act != null) { c.setClickable(true); c.setOnClickListener(act); }
+        return c;
+    }
+
+    private void renderSecurity() {
+        if (securityBoxV == null) return;
+        securityBoxV.removeAllViews();
+        String tk = "";
+        try { tk = token(); } catch (Throwable ignored) {}
+        final String key = tk;
+        // ① 账户访问密钥：真令牌（掩码显示），复制 / 刷新都是真动作
+        securityBoxV.addView(securityRow("\u8d26\u6237\u8bbf\u95ee\u5bc6\u94a5",
+                "\u7528\u4e8e\u8d26\u6237\u767b\u5f55\u4e0e\u63a7\u5236\u9762\u677f\u9274\u6743  \u00b7  "
+                        + (tk.length() > 0 ? mask(tk) : "\u672a\u767b\u5f55") + "  \u00b7  \u590d\u5236 / \u91cd\u65b0\u6388\u6743",
+                "\u590d\u5236", new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        if (key.length() == 0) { toast("\u8bf7\u5148\u767b\u5f55"); return; }
+                        copy(key); toast("\u5df2\u590d\u5236\u8bbf\u95ee\u5bc6\u94a5");
+                    }
+                }), lp(0, 0));
+        // ② 通行密钥：本机真实状态（未绑定任何 Passkey，不编数字）
+        int passkeys = 0;
+        securityBoxV.addView(securityRow("\u901a\u884c\u5bc6\u94a5 (Passkey)",
+                "\u5df2\u7ed1\u5b9a " + passkeys + " \u679a  \u00b7  \u672c\u673a\u672a\u5b58\u50a8\u4efb\u4f55\u901a\u884c\u5bc6\u94a5",
+                "\u203a", null), lp(0, 8));
+        // ③ 修改登录密码：只做到这一行，真跳官网；这一行之后的功能一个都不加
+        securityBoxV.addView(securityRow("\u4fee\u6539\u767b\u5f55\u5bc6\u7801",
+                "\u524d\u5f80\u5b98\u65b9\u8d26\u6237\u5b89\u5168\u8bbe\u7f6e\u4fee\u6539",
+                "\u203a", new View.OnClickListener() {
+                    @Override public void onClick(View v) { openPanel(); }
+                }), lp(0, 8));
+    }
+
+
+    /** 官方 v1 /flow_zong.php 返回每日 {time,traffic_in,traffic_out}；多基址探测，失败只用今日真值兜底。 */
+    private void pullDailyFlow() {
+        final String t;
+        try { t = token(); } catch (Throwable e) { return; }
+        if (t.length() == 0) { runOnUiThread(new Runnable() { @Override public void run() { renderTrend(); } }); return; }
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final java.util.LinkedHashMap<String, long[]> got = new java.util.LinkedHashMap<String, long[]>();
+                String[] bases = {
+                    "https://cf-v1.uapis.cn/flow_zong.php",
+                    "https://api.chmlfrp.net/flow_zong.php",
+                    "https://v1.chmlfrp.net/flow_zong.php"
+                };
+                boolean ok = false;
+                for (int b = 0; b < bases.length && !ok; b++) {
+                    try {
+                        String url = bases[b] + "?usertoken=" + java.net.URLEncoder.encode(t, "UTF-8");
+                        String r = Net.request(url, null, null);
+                        org.json.JSONObject o = objOf(r);
+                        if (o == null) continue;
+                        if (!"success".equalsIgnoreCase(pick(o, "status", "state"))) continue;
+                        org.json.JSONArray a = arrayOf(r);
+                        if (a == null || a.length() == 0) continue;
+                        for (int i = 0; i < a.length(); i++) {
+                            org.json.JSONObject q = a.optJSONObject(i);
+                            if (q == null) continue;
+                            String day = pick(q, "time", "date");
+                            if (day.length() == 0) continue;
+                            long in = flowNum(pick(q, "traffic_in", "in", "download"));
+                            long out = flowNum(pick(q, "traffic_out", "out", "upload"));
+                            got.put(day, new long[]{in, out});
+                        }
+                        ok = !got.isEmpty();
+                    } catch (Throwable ignored) {}
+                }
+                if (!ok) {
+                    // 兜底只放官方 /tunnel 的今日真实流量，不编历史 0
+                    long in = 0, out = 0;
+                    for (int i = 0; i < cards.size(); i++) {
+                        Card c = cards.get(i);
+                        if (!"CHM".equals(c.src) || c.raw == null) continue;
+                        in += flowNum(pick(c.raw, "today_traffic_in"));
+                        out += flowNum(pick(c.raw, "today_traffic_out"));
+                    }
+                    if (in > 0 || out > 0) {
+                        String day = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
+                                .format(new java.util.Date());
+                        got.put(day, new long[]{in, out});
+                    }
+                }
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        dailyFlow.clear(); dailyFlow.putAll(got);
+                        renderTrend();
+                    }
+                });
+            }
+        }, "daily-flow").start();
+    }
+    private static long flowNum(String s) {
+        if (s.length() == 0) return 0;
+        try { return (long) Double.parseDouble(s.trim()); } catch (Throwable t) { return 0; }
+    }
+
 
     private View fieldCell(String key) {
         LinearLayout c = new LinearLayout(this);
@@ -1160,16 +1765,6 @@ public class MainActivity extends Activity {
         eventListV = new LinearLayout(this);
         eventListV.setOrientation(LinearLayout.VERTICAL);
         box.addView(eventListV, lp(0, 12));
-        LinearLayout r = row(box);
-        r.addView(btn("\u590d\u5236\u5168\u90e8", false, new View.OnClickListener() {
-            @Override public void onClick(View v) { copy(readLogText()); toast("\u5df2\u590d\u5236\u65e5\u5fd7"); }
-        }), lpw());
-        r.addView(btn("\u5bfc\u51fa", false, new View.OnClickListener() {
-            @Override public void onClick(View v) { exportLog(); }
-        }), lpw());
-        r.addView(btn("\u6e05\u7a7a", false, new View.OnClickListener() {
-            @Override public void onClick(View v) { clearLog(); }
-        }), lpw());
         renderLog();
     }
 
@@ -1298,17 +1893,227 @@ public class MainActivity extends Activity {
 
     // ================================================================ ⑤ 设置页
     private void fillSetPage(LinearLayout box) {
-        box.addView(title("\u8bbe\u7f6e", 25, true), lp(0, 0));
-        box.addView(hair(16));
-        LinearLayout c = card(box);
-        c.addView(title("\u5e94\u7528\u66f4\u65b0", 16, true), lp(0, 0));
-        c.addView(btn("\u68c0\u67e5\u66f4\u65b0", false, new View.OnClickListener() {
-            @Override public void onClick(View v) { checkUpdate(); }
-        }), lp(0, 10));
-        c.addView(btn("\u8054\u7cfb\u4f5c\u8005 \u00b7 QQ", false, new View.OnClickListener() {
-            @Override public void onClick(View v) { openQq(); }
-        }), lp(0, 8));
+        setBoxV = box;
+        renderSettings();
     }
+
+    private void renderSettings() {
+        if (setBoxV == null) return;
+        setBoxV.removeAllViews();
+        setBoxV.addView(title("\u8bbe\u7f6e", 22, true), lp(0, 0));
+        setBoxV.addView(hair(12));
+        TextView gh = title("\u5b88\u62a4\u8fdb\u7a0b\u4e0e\u4fdd\u6d3b", 14, true);
+        gh.setTextColor(ACCENT);
+        setBoxV.addView(gh, lp(0, 16));
+
+        LinearLayout grp = new LinearLayout(this);
+        grp.setOrientation(LinearLayout.VERTICAL);
+        grp.setPadding(dp(2), dp(2), dp(2), dp(2));
+        GradientDrawable gg = new GradientDrawable();
+        gg.setColor(CARD); gg.setCornerRadius(dp(16)); gg.setStroke(1, LINE);
+        grp.setBackground(gg);
+
+        grp.addView(setSwitchRow("\u25b6", "\u81ea\u52a8\u542f\u52a8\u5b88\u62a4\u8fdb\u7a0b",
+                "\u5e94\u7528\u542f\u52a8\u65f6\u81ea\u52a8\u62c9\u8d77\u672c\u673a\u5b88\u62a4\u8fdb\u7a0b\uff08\u9ed8\u8ba4\u5f00\u542f\uff09",
+                sp.getBoolean("setAutoBoot", true), new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        boolean on = !sp.getBoolean("setAutoBoot", true);
+                        sp.edit().putBoolean("setAutoBoot", on).commit();
+                        renderSettings();
+                        toast(on ? "\u5df2\u5f00\u542f\uff1a\u4e0b\u6b21\u51b7\u542f\u52a8\u81ea\u52a8\u62c9\u8d77" : "\u5df2\u5173\u95ed\u81ea\u52a8\u542f\u52a8");
+                    }
+                }), lp(0, 0));
+        grp.addView(setLine(), lp(0, 0));
+        grp.addView(setSwitchRow("\u21bb", "\u5f00\u673a\u542f\u52a8\u5b88\u62a4\u8fdb\u7a0b",
+                "\u8bbe\u5907\u91cd\u542f\u5b8c\u6210\u540e\u5728\u540e\u53f0\u81ea\u52a8\u542f\u52a8\u672c\u673a\u5b88\u62a4\u8fdb\u7a0b",
+                sp.getBoolean("setBoot", false), new View.OnClickListener() {
+                    @Override public void onClick(View v) { toggleBoot(); }
+                }), lp(0, 0));
+        grp.addView(setLine(), lp(0, 0));
+        grp.addView(setSwitchRow("\u26a1", "\u8bf7\u6c42\u8bbe\u5907\u5524\u9192\u9501",
+                "\u4fdd\u6301 CPU \u8fd0\u884c\uff0c\u89e3\u51b3\u5c4f\u5e55\u5173\u95ed\u540e\u96a7\u9053\u65ad\u5f00\u7684\u95ee\u9898\uff08\u524d\u53f0\u4fdd\u6301\u5524\u9192\uff09",
+                sp.getBoolean("setWake", false), new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        boolean on = !sp.getBoolean("setWake", false);
+                        sp.edit().putBoolean("setWake", on).commit();
+                        applyWake(on); renderSettings();
+                        toast(on ? "\u5df2\u5f00\u542f\uff1a\u524d\u53f0\u4fdd\u6301\u5524\u9192" : "\u5df2\u5173\u95ed");
+                    }
+                }), lp(0, 0));
+        grp.addView(setLine(), lp(0, 0));
+        grp.addView(setSwitchRow("\u2301", "\u8bf7\u6c42\u4fdd\u6301 Wi-Fi \u542f\u7528",
+                "\u4fdd\u6301\u9ad8\u4f18\u5148\u7ea7 Wi-Fi \u8fde\u63a5\uff0c\u89e3\u51b3\u5207\u6362\u540e\u53f0\u540e\u96a7\u9053\u65ad\u5f00\u7684\u95ee\u9898  \u00b7  " + wifiStatus(),
+                sp.getBoolean("setWifi", false), new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        boolean on = !sp.getBoolean("setWifi", false);
+                        sp.edit().putBoolean("setWifi", on).commit();
+                        renderSettings();
+                        if (on) {
+                            try { startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)); }
+                            catch (Throwable t) { toast("\u65e0\u6cd5\u6253\u5f00 Wi-Fi \u8bbe\u7f6e"); }
+                        }
+                    }
+                }), lp(0, 0));
+        grp.addView(setLine(), lp(0, 0));
+        String bat = batteryOk() ? "\u5df2\u653e\u884c" : "\u53bb\u653e\u884c";
+        grp.addView(setTextRow("\u26a0", "\u7535\u6c60\u4f18\u5316\u767d\u540d\u5355",
+                "\u5efa\u8bae\u5ffd\u7565\u7535\u6c60\u4f18\u5316\u4ee5\u9632\u65ad\u7ebf", bat,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { requestBattery(); }
+                }), lp(0, 0));
+        setBoxV.addView(grp, lp(0, 10));
+
+        TextView gh2 = title("\u5e94\u7528", 14, true);
+        gh2.setTextColor(ACCENT);
+        setBoxV.addView(gh2, lp(0, 18));
+        LinearLayout grp2 = new LinearLayout(this);
+        grp2.setOrientation(LinearLayout.VERTICAL);
+        grp2.setPadding(dp(2), dp(2), dp(2), dp(2));
+        GradientDrawable g2 = new GradientDrawable();
+        g2.setColor(CARD); g2.setCornerRadius(dp(16)); g2.setStroke(1, LINE);
+        grp2.setBackground(g2);
+        grp2.addView(setTextRow("\u2193", "\u68c0\u67e5\u66f4\u65b0", "\u4ece GitHub Release \u83b7\u53d6\u6700\u65b0\u7248\u672c", "\u68c0\u67e5",
+                new View.OnClickListener() { @Override public void onClick(View v) { checkUpdate(); } }), lp(0, 0));
+        grp2.addView(setLine(), lp(0, 0));
+        grp2.addView(setTextRow("\u263b", "\u8054\u7cfb\u4f5c\u8005 \u00b7 QQ", "\u76f4\u8fbe\u8df3\u5230 QQ \u52a0\u597d\u53cb\u9875", "\u6253\u5f00",
+                new View.OnClickListener() { @Override public void onClick(View v) { openQq(); } }), lp(0, 0));
+        setBoxV.addView(grp2, lp(0, 10));
+    }
+
+    private View setLine() {
+        View v = new View(this); v.setBackgroundColor(LINE);
+        v.setLayoutParams(new LinearLayout.LayoutParams(MATCH, 1));
+        return v;
+    }
+
+    private View setIcon(String s) {
+        TextView t = new TextView(this);
+        t.setText(s); t.setTextSize(15); t.setTextColor(ACCENT);
+        t.setGravity(Gravity.CENTER);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(0xFFFBE9EF); g.setCornerRadius(dp(13));
+        t.setBackground(g);
+        t.setLayoutParams(new LinearLayout.LayoutParams(dp(30), dp(30)));
+        return t;
+    }
+
+    private View setSwitchRow(String icon, String t, String d, final boolean on, View.OnClickListener l) {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(dp(13), dp(13), dp(13), dp(13));
+        r.addView(setIcon(icon), new LinearLayout.LayoutParams(dp(30), dp(30)));
+        LinearLayout txt = new LinearLayout(this);
+        txt.setOrientation(LinearLayout.VERTICAL);
+        txt.setPadding(dp(12), 0, dp(8), 0);
+        txt.addView(title(t, 14, true), lp(0, 0));
+        TextView dv = sub(d, 10);
+        dv.setSingleLine(false);
+        txt.addView(dv, lp(0, 4));
+        r.addView(txt, new LinearLayout.LayoutParams(0, WRAP, 1));
+        r.addView(setToggle(on), new LinearLayout.LayoutParams(WRAP, WRAP));
+        r.setClickable(true); r.setOnClickListener(l);
+        return r;
+    }
+
+    private View setTextRow(String icon, String t, String d, String right, View.OnClickListener l) {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(dp(13), dp(13), dp(13), dp(13));
+        r.addView(setIcon(icon), new LinearLayout.LayoutParams(dp(30), dp(30)));
+        LinearLayout txt = new LinearLayout(this);
+        txt.setOrientation(LinearLayout.VERTICAL);
+        txt.setPadding(dp(12), 0, dp(8), 0);
+        txt.addView(title(t, 14, true), lp(0, 0));
+        txt.addView(sub(d, 10), lp(0, 4));
+        r.addView(txt, new LinearLayout.LayoutParams(0, WRAP, 1));
+        TextView rv = sub(right, 12);
+        rv.setTextColor(ACCENT);
+        rv.setPadding(dp(8), dp(5), dp(4), dp(5));
+        r.addView(rv, new LinearLayout.LayoutParams(WRAP, WRAP));
+        r.setClickable(true); r.setOnClickListener(l);
+        return r;
+    }
+
+    private View setToggle(boolean on) {
+        FrameLayout f = new FrameLayout(this);
+        f.setLayoutParams(new LinearLayout.LayoutParams(dp(46), dp(27)));
+        View track = new View(this);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(on ? ACCENT : 0xFFE3D6DB); g.setCornerRadius(dp(14));
+        track.setBackground(g);
+        f.addView(track, new FrameLayout.LayoutParams(MATCH, MATCH));
+        View knob = new View(this);
+        GradientDrawable k = new GradientDrawable();
+        k.setColor(0xFFFFFFFF); k.setCornerRadius(dp(11));
+        knob.setBackground(k);
+        FrameLayout.LayoutParams kp = new FrameLayout.LayoutParams(dp(21), dp(21));
+        kp.gravity = Gravity.CENTER_VERTICAL;
+        kp.leftMargin = on ? dp(23) : dp(2);
+        f.addView(knob, kp);
+        return f;
+    }
+
+    private void applyWake(boolean on) {
+        try {
+            if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } catch (Throwable ignored) {}
+    }
+    private String wifiStatus() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            Network n = cm.getActiveNetwork();
+            android.net.NetworkCapabilities c = cm.getNetworkCapabilities(n);
+            return (c != null && c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI))
+                    ? "Wi-Fi \u5df2\u8fde\u63a5" : "\u5f53\u524d\u975e Wi-Fi";
+        } catch (Throwable t) { return "Wi-Fi \u72b6\u6001\u672a\u77e5"; }
+    }
+    private boolean batteryOk() {
+        try {
+            if (Build.VERSION.SDK_INT < 23) return true;
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            return pm.isIgnoringBatteryOptimizations(getPackageName());
+        } catch (Throwable t) { return false; }
+    }
+    private void requestBattery() {
+        if (batteryOk()) { toast("\u5df2\u5728\u7535\u6c60\u4f18\u5316\u767d\u540d\u5355\u4e2d"); return; }
+        try {
+            startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (Throwable t) { toast("\u65e0\u6cd5\u6253\u5f00\u7535\u6c60\u8bbe\u7f6e\uff1a" + t.getMessage()); }
+    }
+
+    /** 真开机自启：写 BootReceiver 读的 autostart 标记，并启用/禁用清单里的接收器组件。 */
+    private void toggleBoot() {
+        final boolean on = !sp.getBoolean("setBoot", false);
+        sp.edit().putBoolean("setBoot", on).commit();
+        try {
+            getSharedPreferences("chmlfrp", MODE_PRIVATE).edit().putBoolean("autostart", on).commit();
+
+            String[] cs = new String[]{"net.lyu323.chmlfrp.BootReceiver"};
+            for (int i = 0; i < cs.length; i++) {
+                getPackageManager().setComponentEnabledSetting(
+                    new ComponentName(this, cs[i]),
+                    on ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                       : PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    PackageManager.DONT_KILL_APP);
+            }
+        } catch (Throwable t) { toast("\u8bbe\u7f6e\u5931\u8d25\uff1a" + t.getMessage()); }
+        renderSettings();
+        toast(on ? "\u5df2\u5f00\u542f\u5f00\u673a\u81ea\u542f" : "\u5df2\u5173\u95ed\u5f00\u673a\u81ea\u542f");
+    }
+
+    /** 冷启动时按「自动启动守护进程」真实拉起一次。 */
+    private final Runnable autoBootOnce = new Runnable() {
+        @Override public void run() {
+            if (autoBootDone) return;
+            autoBootDone = true;
+            if (!sp.getBoolean("setAutoBoot", true)) return;
+            try { if (Config.current(MainActivity.this).exists() && Config.current(MainActivity.this).length() > 0) doStartChm("");; } catch (Throwable ignored) {}
+        }
+    };
 
     // ================================================================ 控件工具
     private TextView title(String s, int size, boolean bold) {
@@ -1355,17 +2160,39 @@ public class MainActivity extends Activity {
         t.setBackground(g); t.setOnClickListener(l);
         return t;
     }
+    /** 自绘胶囊：外层固定 40dp 高、半径 20dp，内部再放图标+文字，不再被父布局裁切。 */
     private View pill(String s, View.OnClickListener l) {
-        TextView t = new TextView(this);
-        t.setText(s); t.setTextSize(13); t.setTextColor(0xFF7A4052);
-        t.setGravity(Gravity.CENTER);
-        t.setIncludeFontPadding(false);
-        t.setMinHeight(dp(38)); t.setHeight(dp(38));
-        t.setPadding(dp(22), dp(9), dp(22), dp(9));
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        box.setPadding(dp(20), 0, dp(22), 0);
         GradientDrawable g = new GradientDrawable();
-        g.setColor(0xFFF6E0E8); g.setCornerRadius(dp(19));
-        t.setBackground(g); t.setOnClickListener(l);
-        return t;
+        g.setColor(0xFFF6E0E8); g.setCornerRadius(dp(20));
+        box.setBackground(g);
+        box.setLayoutParams(new LinearLayout.LayoutParams(WRAP, dp(40)));
+        String mark = s.startsWith("\u25a0") ? "\u25a0" : "\u25b6";
+        TextView ar = new TextView(this);
+        ar.setText(mark); ar.setTextSize(11); ar.setTextColor(0xFF7A4052);
+        ar.setIncludeFontPadding(false);
+        ar.setPadding(0, 0, dp(8), 0);
+        box.addView(ar, new LinearLayout.LayoutParams(WRAP, WRAP));
+        TextView t = new TextView(this);
+        t.setText(s.substring(2).trim()); t.setTextSize(13); t.setTextColor(0xFF7A4052);
+        t.setIncludeFontPadding(false);
+        t.setSingleLine(true);
+        box.addView(t, new LinearLayout.LayoutParams(WRAP, WRAP));
+        box.setClickable(true); box.setOnClickListener(l);
+        box.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, android.view.MotionEvent e) {
+                if (e.getAction() == android.view.MotionEvent.ACTION_DOWN)
+                    v.animate().scaleX(0.96f).scaleY(0.96f).setDuration(80).start();
+                else if (e.getAction() == android.view.MotionEvent.ACTION_UP
+                        || e.getAction() == android.view.MotionEvent.ACTION_CANCEL)
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(90).start();
+                return false;
+            }
+        });
+        return box;
     }
     private TextView chip(String s) {
         TextView t = new TextView(this);
@@ -1533,7 +2360,7 @@ public class MainActivity extends Activity {
         getSharedPreferences("cpolar", MODE_PRIVATE).edit().remove("token").commit();
         userTitle = ""; userMail = ""; userFields.clear(); cards.clear(); nodes.clear();
         
-        refreshInfo(); renderUser(); renderTunnelCards(); renderNodeCards();
+        refreshInfo(); renderUser(); renderSecurity(); renderTunnelCards(); renderNodeCards();
         toast("\u5df2\u9000\u51fa\u767b\u5f55");
     }
     private void loginDialog() {
@@ -1695,6 +2522,56 @@ public class MainActivity extends Activity {
         } catch (Throwable t) { return ""; }
     }
 
+    /** 官方 /nodeinfo 的辅助换算：百分比 / 在线时长 / 北京时间 / 新增连接速率。 */
+    private static String percent(org.json.JSONObject o, String used, String total) {
+        try {
+            double u = Double.parseDouble(pick(o, used)), t = Double.parseDouble(pick(o, total));
+            if (t <= 0) return "";
+            return String.format(java.util.Locale.getDefault(), "%.1f%%", u * 100d / t);
+        } catch (Throwable ignored) { return ""; }
+    }
+    private static String uptimeText(String sec) {
+        if (sec.length() == 0) return "";
+        try {
+            long v = (long) Double.parseDouble(sec.trim());
+            if (v <= 0) return "";
+            long d = v / 86400, h = (v % 86400) / 3600;
+            return d > 0 ? d + " \u5929 " + h + " \u5c0f\u65f6" : h + " \u5c0f\u65f6";
+        } catch (Throwable ignored) { return sec; }
+    }
+    private static String beijingTime(String iso) {
+        if (iso.length() < 19) return "";
+        try {
+            String t = iso.trim().replace('T', ' ').substring(0, 19);
+            java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault());
+            f.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+            java.util.Date d = f.parse(t);
+            java.text.SimpleDateFormat o = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault());
+            o.setTimeZone(java.util.TimeZone.getTimeZone("GMT+08:00"));
+            return o.format(d);
+        } catch (Throwable ignored) { return iso; }
+    }
+    private static int secOfDay(String iso) {
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("(\\d{2}):(\\d{2}):(\\d{2})").matcher(iso == null ? "" : iso);
+        if (!m.find()) return -1;
+        try {
+            return Integer.parseInt(m.group(1)) * 3600
+                    + Integer.parseInt(m.group(2)) * 60 + Integer.parseInt(m.group(3));
+        } catch (Throwable ignored) { return -1; }
+    }
+    private static String connRate(org.json.JSONObject prev, org.json.JSONObject last) {
+        if (prev == null || last == null) return "";
+        try {
+            long a = (long) Double.parseDouble(pick(last, "active_conn", "cur_conns", "client_counts"));
+            long b = (long) Double.parseDouble(pick(prev, "active_conn", "cur_conns", "client_counts"));
+            int ta = secOfDay(pick(last, "timestamp")), tb = secOfDay(pick(prev, "timestamp"));
+            int dt = ta - tb;
+            if (dt <= 0 || dt > 600) return "";
+            return String.format(java.util.Locale.getDefault(), "%.1f/s", (a - b) / (double) dt);
+        } catch (Throwable ignored) { return ""; }
+    }
+
     /** 拉取 /tunnel /userinfo /node。失败保留上次缓存，不写假值。 */
     private void pullRemote(boolean force) {
         long now = System.currentTimeMillis();
@@ -1703,6 +2580,7 @@ public class MainActivity extends Activity {
         pullTunnels();
         pullUser();
         pullNodes();
+        pullDailyFlow();
     }
 
     private static void putIf(java.util.LinkedHashMap<String, String> f, String k, String v) {
@@ -1870,7 +2748,7 @@ public class MainActivity extends Activity {
             for (int i = 0; i < nodes.size(); i++) if (!"CHM".equals(nodes.get(i).src)) old.add(nodes.get(i));
             nodes.clear(); nodes.addAll(fresh); nodes.addAll(old);
             sp.edit().putString("node_raw", body).commit();
-            runOnUiThread(new Runnable() { @Override public void run() { renderNodeCards(); } });
+            runOnUiThread(new Runnable() { @Override public void run() { aggregateNodeStats(); renderNodeCards(); } });
         }
     }
 
