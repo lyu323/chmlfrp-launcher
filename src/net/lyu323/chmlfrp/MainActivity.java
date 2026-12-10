@@ -145,13 +145,13 @@ public class MainActivity extends Activity {
         setSel(0);
 
         darkToastV = new TextView(this);
-        darkToastV.setTextColor(0xFFFFFFFF); darkToastV.setTextSize(14);
+        darkToastV.setTextColor(0xFFFFFFFF); darkToastV.setTextSize(13);
         darkToastV.setPadding(dp(18), dp(15), dp(18), dp(15));
         GradientDrawable tg = new GradientDrawable();
-        tg.setColor(DARK); tg.setCornerRadius(dp(16));
+        tg.setColor(DARK); tg.setCornerRadius(dp(14));
         darkToastV.setBackground(tg); darkToastV.setVisibility(View.GONE);
         FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM);
-        tp.leftMargin = dp(16); tp.rightMargin = dp(16); tp.bottomMargin = dp(96);
+        tp.leftMargin = dp(16); tp.rightMargin = dp(16); tp.bottomMargin = dp(104);
         rootView.addView(darkToastV, tp);
 
         if (Build.VERSION.SDK_INT >= 23) {
@@ -164,7 +164,7 @@ public class MainActivity extends Activity {
                     p.bottomMargin = dp(14) + nav;
                     rootView.getChildAt(1).setLayoutParams(p);
                     FrameLayout.LayoutParams q = (FrameLayout.LayoutParams) darkToastV.getLayoutParams();
-                    q.bottomMargin = dp(96) + nav;
+                    q.bottomMargin = dp(104) + nav;
                     darkToastV.setLayoutParams(q);
                     return ins;
                 }
@@ -221,11 +221,11 @@ public class MainActivity extends Activity {
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
             @Override public void afterTextChanged(Editable s) { filter = s.toString().trim(); renderTunnelCards(); }
         });
-        box.addView(searchV, lp(0, 18));
+        box.addView(searchV, lp(0, 16));
 
         tunnelListV = new LinearLayout(this);
         tunnelListV.setOrientation(LinearLayout.VERTICAL);
-        box.addView(tunnelListV, lp(0, 14));
+        box.addView(tunnelListV, lp(0, 16));
         box.addView(btn("\u5237\u65b0\u96a7\u9053\u5217\u8868", false, new View.OnClickListener() {
             @Override public void onClick(View v) { pullRemote(true); }
         }), lp(0, 12));
@@ -240,7 +240,7 @@ public class MainActivity extends Activity {
             Card c = cards.get(i);
             if (filter.length() > 0 && !(c.name + " " + c.id + " " + c.domain + " " + c.node)
                     .toLowerCase().contains(filter.toLowerCase())) continue;
-            tunnelListV.addView(tunnelCard(c), lp(0, shown == 0 ? 0 : 12));
+            tunnelListV.addView(tunnelCard(c), lp(0, shown == 0 ? 0 : 14));
             shown++;
         }
         if (shown == 0) {
@@ -254,43 +254,46 @@ public class MainActivity extends Activity {
     private View tunnelCard(final Card c) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(16), dp(16), dp(16), dp(16));
+        card.setPadding(dp(18), dp(18), dp(18), dp(16));
         GradientDrawable g = new GradientDrawable();
-        g.setColor(c.running ? PINKBG : CARD);
-        g.setCornerRadius(dp(20)); g.setStroke(1, c.running ? 0xFFF2CBD7 : LINE);
+        g.setColor(c.running ? 0xFFFBF1F5 : CARD);
+        g.setCornerRadius(dp(18));
+        g.setStroke(1, c.running ? 0xFFF1D8E1 : LINE);
         card.setBackground(g);
 
-        // 头部：圆形地球标 + #ID 名称 + 来源标签
+        // 头部：圆形地球标 + 隧道名（主）/ #ID · 类型（副）/ 来源标签
         LinearLayout head = row(null);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(new GlobeIcon(this), new LinearLayout.LayoutParams(dp(42), dp(42)));
+        head.addView(new GlobeIcon(this), new LinearLayout.LayoutParams(dp(40), dp(40)));
         LinearLayout names = new LinearLayout(this);
         names.setOrientation(LinearLayout.VERTICAL);
-        names.setPadding(dp(12), 0, 0, 0);
-        LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(0, WRAP, 1);
-        names.addView(title(c.title(), 19, true), new LinearLayout.LayoutParams(WRAP, WRAP));
-        StringBuilder status = new StringBuilder();
-        if (c.type.length() > 0) status.append(c.type.toUpperCase());
-        if (c.official.length() > 0) status.append(status.length() > 0 ? " \u00b7 " : "").append(c.official);
-        if (c.local.length() > 0) status.append(status.length() > 0 ? " \u00b7 " : "").append(c.local);
-        if (status.length() == 0) status.append("\u72b6\u6001\u672a\u77e5");
-        names.addView(sub(status.toString(), 14), lp(0, 4));
-        head.addView(names, np);
+        names.setPadding(dp(13), 0, 0, 0);
+        TextView nm = title(c.name.length() > 0 ? c.name : c.title(), 18, true);
+        nm.setSingleLine(true);
+        nm.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        names.addView(nm, new LinearLayout.LayoutParams(MATCH, WRAP));
+        StringBuilder meta = new StringBuilder();
+        if (c.id.length() > 0) meta.append("#").append(c.id);
+        if (c.type.length() > 0) meta.append(meta.length() > 0 ? "  \u00b7  " : "").append(c.type.toUpperCase());
+        names.addView(sub(meta.length() > 0 ? meta.toString() : "\u96a7\u9053", 12), lp(0, 3));
+        head.addView(names, new LinearLayout.LayoutParams(0, WRAP, 1));
 
         card.addView(head, new LinearLayout.LayoutParams(MATCH, WRAP));
 
-        if (c.node.length() > 0)
-            card.addView(title("\u8282\u70b9\uff1a" + c.node, 15, false), lp(0, 16));
-        if (c.domain.length() > 0) {
-            TextView d = title("\u2197  " + c.domain, 15, false);
-            d.setTextColor(ACCENT);
-            d.setPaintFlags(d.getPaintFlags() | android.graphics.Paint.UNDERLINE_TEXT_FLAG);
-            d.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { openUrl(c.domain); }
-            });
-            card.addView(d, lp(0, 10));
+        // 状态行：官方状态与本机状态分开着色，不再一长串「·」
+        card.addView(statusLine(c), lp(0, 14));
+        card.addView(hair(14));
+
+        if (c.node.length() > 0) card.addView(kvLine("\u8282\u70b9", c.node, null), lp(0, 12));
+        if (c.extra.length() > 0) {
+            String local = c.extra.split("  \u00b7")[0].trim();
+            card.addView(kvLine("\u672c\u5730", local, null), lp(0, 8));
         }
-        if (c.extra.length() > 0) card.addView(sub(c.extra, 12), lp(0, 8));
+        if (c.domain.length() > 0) {
+            card.addView(kvLine("\u8fde\u63a5", c.domain, new View.OnClickListener() {
+                @Override public void onClick(View v) { openUrl(c.domain); }
+            }), lp(0, 8));
+        }
 
         LinearLayout ops = row(null);
         ops.setGravity(Gravity.CENTER_VERTICAL);
@@ -303,14 +306,70 @@ public class MainActivity extends Activity {
                     }
                 }), bp);
         ops.addView(new LinearLayout(this), new LinearLayout.LayoutParams(0, 1, 1));
-        TextView more = title("\u22ee", 22, false);
-        more.setPadding(dp(14), dp(8), dp(6), dp(8));
+        TextView more = title("\u22ee", 20, false);
+        more.setPadding(dp(12), dp(6), dp(12), dp(6));
+        GradientDrawable mg = new GradientDrawable();
+        mg.setColor(0xFFF7ECF0); mg.setCornerRadius(dp(14));
+        more.setBackground(mg);
         more.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { tunnelMenu(c); }
         });
         ops.addView(more, new LinearLayout.LayoutParams(WRAP, WRAP));
         card.addView(ops, new LinearLayout.LayoutParams(MATCH, WRAP));
         return card;
+    }
+
+    /** 小圆点：状态用一个点表达，比一长串分隔符干净。 */
+    private View dot(int color) {
+        View v = new View(this);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color); g.setCornerRadius(dp(4));
+        v.setBackground(g);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(7), dp(7));
+        p.rightMargin = dp(6); p.gravity = Gravity.CENTER_VERTICAL;
+        v.setLayoutParams(p);
+        return v;
+    }
+
+    private View statusLine(Card c) {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        String off = c.official.length() > 0 ? c.official : "\u72b6\u6001\u672a\u77e5";
+        boolean online = off.contains("\u5728\u7ebf");
+        r.addView(dot(online ? 0xFF6FB58C : 0xFFC9A3AE));
+        TextView a = sub(off, 13);
+        a.setTextColor(online ? 0xFF4E8F6D : MUTED);
+        r.addView(a, new LinearLayout.LayoutParams(WRAP, WRAP));
+        if (c.local.length() > 0) {
+            TextView sep = sub("   \u00b7   ", 12);
+            r.addView(sep, new LinearLayout.LayoutParams(WRAP, WRAP));
+            boolean run = c.local.contains("\u8fd0\u884c\u4e2d");
+            r.addView(dot(run ? ACCENT : 0xFFD8C4CC));
+            TextView b = sub(c.local, 13);
+            b.setTextColor(run ? ACCENT : MUTED);
+            r.addView(b, new LinearLayout.LayoutParams(WRAP, WRAP));
+        }
+        return r;
+    }
+
+    /** 左标签固定宽度、右值可点，替代原来挤成一坨的裸文本。 */
+    private View kvLine(String key, String val, View.OnClickListener click) {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        TextView k = sub(key, 12);
+        r.addView(k, new LinearLayout.LayoutParams(dp(40), WRAP));
+        TextView v = title(val, 14, false);
+        v.setSingleLine(true);
+        v.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        if (click != null) {
+            v.setTextColor(ACCENT);
+            v.setPaintFlags(v.getPaintFlags() | android.graphics.Paint.UNDERLINE_TEXT_FLAG);
+            v.setOnClickListener(click);
+        }
+        r.addView(v, new LinearLayout.LayoutParams(0, WRAP, 1));
+        return r;
     }
 
     private void tunnelMenu(final Card c) {
@@ -606,7 +665,7 @@ public class MainActivity extends Activity {
             GradientDrawable g = new GradientDrawable();
             g.setColor(CARD); g.setCornerRadius(dp(16)); g.setStroke(1, LINE);
             c.setBackground(g);
-            LinearLayout head = row(c);
+            LinearLayout head = row(null);
             head.setGravity(Gravity.CENTER_VERTICAL);
             head.addView(title("\u672c\u673a\u5b88\u62a4\u8fdb\u7a0b", 15, true), new LinearLayout.LayoutParams(0, WRAP, 1));
             head.addView(sub(timeOf(s), 12), new LinearLayout.LayoutParams(WRAP, WRAP));
@@ -713,10 +772,10 @@ public class MainActivity extends Activity {
     }
     private View pill(String s, View.OnClickListener l) {
         TextView t = new TextView(this);
-        t.setText(s); t.setTextSize(16); t.setTextColor(0xFF6B3A47);
-        t.setPadding(dp(26), dp(12), dp(26), dp(12));
+        t.setText(s); t.setTextSize(15); t.setTextColor(0xFF7A4052);
+        t.setPadding(dp(26), dp(11), dp(26), dp(11));
         GradientDrawable g = new GradientDrawable();
-        g.setColor(PINK); g.setCornerRadius(dp(24));
+        g.setColor(0xFFF6E0E8); g.setCornerRadius(dp(20));
         t.setBackground(g); t.setOnClickListener(l);
         return t;
     }
@@ -753,24 +812,26 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) {}
     }
 
-    /** 圆形地球线性图标，不用 emoji、不用图片资源。 */
+    /** 圆形地球线性图标：淡粉底 + 细线经纬，不用 emoji、不用图片资源。 */
     private static final class GlobeIcon extends View {
-        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
         GlobeIcon(Context c) {
-            super(c); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2f);
-            p.setColor(0xFFB8657C); p.setStrokeCap(Paint.Cap.ROUND);
+            super(c);
+            fill.setStyle(Paint.Style.FILL); fill.setColor(0xFFF7E4EB);
+            line.setStyle(Paint.Style.STROKE); line.setStrokeWidth(1.6f);
+            line.setColor(0xFFB8657C); line.setStrokeCap(Paint.Cap.ROUND);
         }
         @Override protected void onDraw(Canvas c) {
-            float w = getWidth(), h = getHeight(), r = Math.min(w, h) / 2f - 3;
-            float cx = w / 2f, cy = h / 2f;
-            GradientDrawable bg = new GradientDrawable();
-            bg.setColor(0xFFF6E1E8); bg.setCornerRadius(r + 3);
-            c.drawCircle(cx, cy, r, p);
-            c.drawCircle(cx, cy, r, p);
-            c.drawLine(cx - r, cy, cx + r, cy, p);
-            c.drawOval(cx - r * .45f, cy - r, cx + r * .45f, cy + r, p);
-            c.drawLine(cx, cy - r, cx, cy + r, p);
-            c.drawArc(new android.graphics.RectF(cx - r, cy - r, cx + r, cy + r), 20, 140, false, p);
+            float w = getWidth(), h = getHeight(), cx = w / 2f, cy = h / 2f;
+            float r = Math.min(w, h) / 2f - 2;
+            c.drawCircle(cx, cy, r, fill);
+            c.drawCircle(cx, cy, r - 4, line);
+            c.drawLine(cx - r + 4, cy, cx + r - 4, cy, line);
+            c.drawLine(cx, cy - r + 4, cx, cy + r - 4, line);
+            android.graphics.RectF o = new android.graphics.RectF(
+                    cx - (r - 4) * .46f, cy - r + 4, cx + (r - 4) * .46f, cy + r - 4);
+            c.drawOval(o, line);
         }
     }
 
@@ -1047,6 +1108,9 @@ public class MainActivity extends Activity {
             c.src = "CHM"; c.id = t.id; c.name = t.name; c.type = t.type;
             c.official = officialState(t.online.length() > 0 ? t.online : t.nodestate);
             c.node = t.node; c.domain = t.domain; c.conn = t.conn;
+            // 官方 v2 /tunnel 里外网端口/连接域名叫 dorp，旧解析器没列这个键
+            if (c.domain.length() == 0 && t.raw != null)
+                c.domain = t.raw.optString("dorp", "");
             if (t.localPort.length() > 0)
                 c.extra = "127.0.0.1:" + t.localPort + (t.conn.length() > 0 ? "  \u00b7  \u8fde\u63a5 " + t.conn : "");
             fresh.add(c);
@@ -1125,23 +1189,52 @@ public class MainActivity extends Activity {
 
 
 
-    /** 本机进程状态只从 Service 的静态状态取，不猜。 */
+    /** 本机进程状态只从 Service 的静态状态取，且只标到「当前配置真正加载」的隧道。 */
     private boolean syncLocalStates() {
         boolean changed = false;
         String chm = "", cpo = "";
         try { chm = FrpService.stateLabel(); } catch (Throwable ignored) {}
         
+        boolean chmRun = chm.contains("\u8fd0\u884c\u4e2d") && !chm.contains("\u672a\u8fd0\u884c");
+        boolean cpoRun = cpo.contains("\u8fd0\u884c\u4e2d") && !cpo.contains("\u672a\u8fd0\u884c");
+        java.util.HashSet<String> loaded = chmLoadedNames();
         for (int i = 0; i < cards.size(); i++) {
             Card c = cards.get(i);
-            String s = "CHM".equals(c.src) ? chm : cpo;
-            boolean run = s.contains("\u8fd0\u884c\u4e2d") && !s.contains("\u672a\u8fd0\u884c");
-            String label = run ? "\u672c\u673a\u8fd0\u884c\u4e2d" : (s.length() > 0 ? s.replace("\u25cb", "").trim() : "");
+            boolean run;
+            String label;
+            if ("CHM".equals(c.src)) {
+                // frpc 一次只加载一份 current.conf：只有段名命中的隧道才算本机运行中
+                run = chmRun && loaded.contains(c.name);
+                label = run ? "\u672c\u673a\u8fd0\u884c\u4e2d" : (chmRun ? "\u672c\u673a\u672a\u52a0\u8f7d" : "");
+            } else {
+                // cpolar 一次启动会加载 yml 里全部 tunnels，全部标运行中是真实语义
+                run = cpoRun;
+                label = run ? "\u672c\u673a\u8fd0\u884c\u4e2d" : "";
+            }
             boolean nr = (run != c.running) || !label.equals(c.local);
             c.running = run; c.local = label;
             changed |= nr;
         }
         return changed;
     }
+
+
+    /** 从 current.conf 的 [段名] 读出 frpc 真正加载了哪几条隧道。 */
+    private java.util.HashSet<String> chmLoadedNames() {
+        java.util.HashSet<String> out = new java.util.HashSet<String>();
+        try {
+            String conf = Config.readCurrent(MainActivity.this);
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("(?m)^\\s*\\[([^\\]]+)\\]").matcher(conf);
+            while (m.find()) {
+                String n = m.group(1).trim();
+                if (n.length() > 0 && !"common".equalsIgnoreCase(n)
+                        && !n.toLowerCase().startsWith("plugin")) out.add(n);
+            }
+        } catch (Throwable ignored) {}
+        return out;
+    }
+
 
     private java.util.List<Card> chmCards() {
         java.util.ArrayList<Card> out = new java.util.ArrayList<Card>();
@@ -1213,23 +1306,29 @@ public class MainActivity extends Activity {
         }, "nodes").start();
     }
 
-    private void startFor(String src, String name) { startChm(); }
+    private void startFor(String src, String name) { startChm(name); }
     private void stopFor(String src) { stopChm(); }
 
-    /** 启动前确保 current.conf 有内容 —— 空配置是之前「无法启动」的真因。 */
-    private void startChm() {
+    /** 点哪条就只拉哪条的官方配置，避免一份 config 把全部隧道都算成运行中。 */
+    private void startChm(final String want) {
         final String t = token();
         if (t.length() == 0) { toast("\u8bf7\u5148\u767b\u5f55"); showPage(3, true); return; }
         java.io.File cfg = Config.current(this);
-        if (cfg.exists() && cfg.length() > 0) { doStartChm(); return; }
+        java.util.HashSet<String> loadedNow = chmLoadedNames();
+        boolean already = cfg.exists() && cfg.length() > 0
+                && (want.length() == 0 || loadedNow.contains(want));
+        if (already) { doStartChm(want); return; }
         toast("\u6b63\u5728\u4ece\u5b98\u65b9\u62c9\u53d6\u914d\u7f6e\u2026");
         new Thread(new Runnable() {
             @Override public void run() {
                 try {
-                    String node = "", names = "";
+                    String node = "", names = want;
                     java.util.List<Card> cs = chmCards();
-                    if (!cs.isEmpty()) {
-                        node = cs.get(0).node;
+                    for (int i = 0; i < cs.size(); i++) {
+                        if (want.length() > 0 && cs.get(i).name.equals(want)) { node = cs.get(i).node; break; }
+                    }
+                    if (node.length() == 0 && !cs.isEmpty()) node = cs.get(0).node;
+                    if (names.length() == 0) {
                         StringBuilder b = new StringBuilder();
                         for (int i = 0; i < cs.size(); i++) {
                             if (i > 0) b.append(',');
@@ -1240,7 +1339,7 @@ public class MainActivity extends Activity {
                     final String text = extractConfig(Net.request(Net.configUrl(node, names), t, null));
                     if (text.length() < 10) throw new IllegalStateException("\u5b98\u65b9\u672a\u8fd4\u56de\u914d\u7f6e\u5185\u5bb9");
                     Config.write(MainActivity.this, "default", text);
-                    runOnUiThread(new Runnable() { @Override public void run() { doStartChm(); } });
+                    runOnUiThread(new Runnable() { @Override public void run() { doStartChm(want); } });
                 } catch (final Throwable e) {
                     runOnUiThread(new Runnable() { @Override public void run() {
                         new AlertDialog.Builder(MainActivity.this).setTitle("\u542f\u52a8\u5931\u8d25")
@@ -1281,7 +1380,7 @@ public class MainActivity extends Activity {
                 || s.startsWith("[") && s.contains("=")) return body;
         return "";
     }
-    private void doStartChm() {
+    private void doStartChm(final String want) {
         try {
             Intent s = new Intent(this, FrpService.class)
                 .setAction(FrpService.ACTION_START)
@@ -1289,7 +1388,8 @@ public class MainActivity extends Activity {
                 .putExtra(FrpService.EXTRA_UTOKEN, "")
                 .putExtra(FrpService.EXTRA_PID, "");
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(s); else startService(s);
-            String n = chmCards().isEmpty() ? "\u96a7\u9053" : chmCards().get(0).name;
+            String n = want.length() > 0 ? want
+                    : (chmCards().isEmpty() ? "\u96a7\u9053" : chmCards().get(0).name);
             darkToast("\u96a7\u9053 " + n + " \u5df2\u5728\u540e\u53f0\u542f\u52a8");
             log("\u5df2\u8bf7\u6c42\u542f\u52a8 ChmlFrp");
             h.postDelayed(new Runnable() { @Override public void run() { syncLocalStates(); renderTunnelCards(); } }, 1500);
