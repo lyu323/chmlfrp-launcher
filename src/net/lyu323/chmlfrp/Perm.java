@@ -100,7 +100,7 @@ public final class Perm {
                 ignoring ? "长时后台运行的基础已就绪。"
                         : "这是上一轮适配度唯一扣分的那项。点一下系统弹框就能补上，"
                           + "不用再去设置里翻列表。",
-                ignoring ? "✓" : "!", ignoring ? 0 : 1, ignoring, false);
+                ignoring ? "✓" : "⚡", ignoring ? 0 : 1, ignoring, false);
         bat.action = new Runnable() {
             @Override public void run() { requestBatteryWhitelist(a); }
         };
@@ -157,8 +157,8 @@ public final class Perm {
             PowerManager pm = (PowerManager) a.getSystemService(Context.POWER_SERVICE);
             powerSave = pm.isPowerSaveMode();
         } catch (Exception ignored) {}
-        out.add(new Item("系统省电模式", powerSave ? "已开启 · 建议关闭动态底纹" : "未开启",
-                powerSave ? "设置页关掉「卡片样式动态底纹」更省电" : "无需操作",
+        out.add(new Item("系统省电模式", powerSave ? "已开启 · 建议关闭动态光斑" : "未开启",
+                powerSave ? "设置页关掉「液态玻璃动态光斑」更省电" : "无需操作",
                 powerSave ? "省电模式下系统会压后台与刷新率，玻璃动态效果也更耗电。"
                         : "当前没有系统级省电压制。",
                 powerSave ? "◌" : "✓", powerSave ? 1 : 0, !powerSave, true));

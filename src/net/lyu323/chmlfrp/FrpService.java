@@ -38,56 +38,6 @@ import java.util.List;
  */
 public class FrpService extends Service {
     public static final String ACTION_START = "net.lyu323.chmlfrp.START";
-
-    /** v6.3.0：开关切换后让前台服务立即申请/释放锁，不再写没人读的 key。 */
-    public static final String ACTION_APPLY_PREFS = "net.lyu323.chmlfrp.APPLY_PREFS";
-
-    private android.os.PowerManager.WakeLock wakeLock;
-    private android.net.wifi.WifiManager.WifiLock wifiLock;
-
-    private void applyLocks() {
-        android.content.SharedPreferences p = prefs(this);
-        boolean active = want(this) && !userStopped;
-        boolean needWake = active && p.getBoolean("wakeLock", false);
-        boolean needWifi = active && p.getBoolean("wifiLock", false);
-        try {
-            if (needWake) {
-                if (wakeLock == null) {
-                    android.os.PowerManager pm = (android.os.PowerManager)
-                            getSystemService(Context.POWER_SERVICE);
-                    wakeLock = pm.newWakeLock(
-                            android.os.PowerManager.PARTIAL_WAKE_LOCK,
-                            "chmlfrp:tunnel");
-                    wakeLock.setReferenceCounted(false);
-                }
-                if (!wakeLock.isHeld()) wakeLock.acquire();
-            } else if (wakeLock != null && wakeLock.isHeld()) {
-                wakeLock.release();
-            }
-        } catch (Throwable ignored) {}
-        try {
-            if (needWifi) {
-                if (wifiLock == null) {
-                    android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager)
-                            getApplicationContext().getSystemService(Context.WIFI_SERVICE);
-                    wifiLock = wm.createWifiLock(
-                            android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF,
-                            "chmlfrp:tunnel");
-                    wifiLock.setReferenceCounted(false);
-                }
-                if (!wifiLock.isHeld()) wifiLock.acquire();
-            } else if (wifiLock != null && wifiLock.isHeld()) {
-                wifiLock.release();
-            }
-        } catch (Throwable ignored) {}
-    }
-
-    private void releaseLocks() {
-        try { if (wakeLock != null && wakeLock.isHeld()) wakeLock.release(); }
-        catch (Throwable ignored) {}
-        try { if (wifiLock != null && wifiLock.isHeld()) wifiLock.release(); }
-        catch (Throwable ignored) {}
-    }
     public static final String ACTION_STOP = "net.lyu323.chmlfrp.STOP";
     public static final String ACTION_NETWORK = "net.lyu323.chmlfrp.NETWORK";
     public static final String ACTION_REFRESH = "net.lyu323.chmlfrp.REFRESH_NOTIFY";
@@ -156,21 +106,10 @@ public class FrpService extends Service {
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? "" : intent.getAction();
 
-
-        if (ACTION_APPLY_PREFS.equals(action)) {
-            applyLocks();
-            if (!(want(this))) stopSelf();
-            return START_NOT_STICKY;
-        }
         if (ACTION_STOP.equals(action)) {
-            // v6.5 stop-fg guard：万一上层误用 startForegroundService 发来 STOP，
-            // 先满足 5 秒前台契约再收掉通知，避免系统抛
-            // ForegroundServiceDidNotStartException 直接杀进程。
-            try { startForeground(1, buildNotification()); } catch (Throwable ignored) {}
             epoch++;
             userStopped = true;
             want(this, false);
-            applyLocks();
             prefs(this).edit().putBoolean("serviceKilled", false).commit();
             stopTunnel();
             Traffic.finish(this);
@@ -221,7 +160,6 @@ public class FrpService extends Service {
         userStopped = false;
         lastFatal = "";
         want(this, true);
-        applyLocks();
         try {
             NotificationManager nmx = (NotificationManager)
                     getSystemService(Context.NOTIFICATION_SERVICE);
@@ -525,7 +463,6 @@ public class FrpService extends Service {
     }
 
     @Override public void onDestroy() {
-        releaseLocks();
         // 用户想让它常驻、又不是主动停止 → 大概率被系统回收，写标记给适配度/权限页用
         if (want(this) && !userStopped) {
             prefs(this).edit().putBoolean("serviceKilled", true).commit();

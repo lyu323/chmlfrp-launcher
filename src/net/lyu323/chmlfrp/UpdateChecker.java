@@ -24,7 +24,7 @@ import java.util.regex.Pattern;
  *   · 不内置任何令牌，不做自动下载、不静默安装，发现新版只给 GitHub 页面与下载直链；
  *   · 解析用正则手写，不依赖 org.json，可离线单元测试。
  *
- * 数据源：https://api.github.com/repos/lyu323/unified-launcher/releases/latest
+ * 数据源：https://api.github.com/repos/lyu323/chmlfrp-launcher/releases/latest
  */
 public final class UpdateChecker {
     private UpdateChecker() {}
@@ -41,11 +41,11 @@ public final class UpdateChecker {
     public static final String LICENSE_URL = REPO_URL + "/blob/main/LICENSE";
 
     /** 同账号下的另一个项目（只作展示入口，不用于本 App 的更新检查）。 */
-    public static final String OTHER_REPO = "lyu323/chmlfrp-launcher";
+    public static final String OTHER_REPO = "lyu323/cpolar-launcher";
     public static final String OTHER_REPO_URL = "https://github.com/" + OTHER_REPO;
 
-    /** 当前版本，必须与 AndroidManifest.xml / build.sh 的 versionName 一致。 */
-    public static final String APP_VERSION = "3.20.0";
+    /** 当前版本：v3.3.1 起统一读 AppInfo，不再在这里写第二份（以前和 Manifest 对不上）。 */
+    public static final String APP_VERSION = AppInfo.VERSION;
 
     public static final class Info {
         public boolean ok = false;          // 请求与解析是否成功

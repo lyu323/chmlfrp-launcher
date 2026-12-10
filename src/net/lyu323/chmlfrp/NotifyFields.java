@@ -44,9 +44,6 @@ public final class NotifyFields {
 
     public static int count() { return KEYS.length; }
 
-    /** 供设置页多选弹窗用；返回副本，调用方改不动内部表。 */
-    public static String[] keys() { return KEYS.clone(); }
-
     public static long bit(int i) { return 1L << i; }
 
     public static long all() { return (1L << KEYS.length) - 1L; }

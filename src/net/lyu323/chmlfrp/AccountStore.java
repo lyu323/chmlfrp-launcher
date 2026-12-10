@@ -19,7 +19,6 @@ import java.util.List;
  * 注意：这里不实现「账号密码登录」—— ChmlFrp 官方未公开密码登录端点，
  * 猜端点去发账号密码既不安全也不负责任。
  */
-/** v6.7：由 Vault 接管多账号；本类保留仅为兼容旧调用，令牌一律走 Session.token()。 */
 public final class AccountStore {
     private AccountStore() {}
 
@@ -72,7 +71,7 @@ public final class AccountStore {
     /** 保存/更新当前档案；同 token 覆盖，避免重复。返回档案数。 */
     public static int saveCurrent(Context c, String label) {
         SharedPreferences p = sp(c);
-        String token = Session.token(c);
+        String token = p.getString("token", "").trim();
         if (token.length() == 0) return list(c).size();
         List<A> l = list(c);
         for (A x : l) {
@@ -111,8 +110,16 @@ public final class AccountStore {
     public static boolean switchTo(Context c, int idx) {
         List<A> l = list(c);
         if (idx < 0 || idx >= l.size()) return false;
-        // v6.7：档案由 Vault 管理，这里按引擎代理，不再写任何明文
-        return Vault.use(c, "chm", idx);
+        A x = l.get(idx);
+        sp(c).edit().putString("token", x.token)
+                .putString("refreshToken", x.refresh)
+                .putString("signUserId", x.userId)
+                .putString("signUserName", x.userName)
+                .putString("accountLabel", x.label)
+                .putString("tokenVerify", "")
+                .putBoolean("refreshInvalid", false)
+                .putLong("tokenExpires", 0).commit();
+        return true;
     }
 
     /** 从任意文本里提取 token：支持纯 token / INI 的 token= / JSON 的 access_token。 */
@@ -133,6 +140,8 @@ public final class AccountStore {
 
     /** 退出登录：清当前会话，但保留档案方便切回。 */
     public static void logout(Context c) {
-        Vault.logout(c, "chm");
+        sp(c).edit().putString("token", "").putString("refreshToken", "")
+                .putString("tokenVerify", "").putBoolean("refreshInvalid", false)
+                .putLong("tokenExpires", 0).putString("accountLabel", "").commit();
     }
 }

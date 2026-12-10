@@ -16,6 +16,7 @@ public final class Net {
     public static final String API = "https://cf-v2.uapis.cn/";
     public static final String AUTHORIZE = "https://account-api.qzhua.net/oauth2/authorize";
     public static final String TOKEN_URL = "https://account-api.qzhua.net/oauth2/token";
+    // ChmlFrp 官方 OAuth 的公开 client_id（出现在授权页 URL 中），不是密钥、不是令牌。
     public static final String CLIENT_ID = "019f548df473745dad7f7a0789f6625b";
     public static final String REDIRECT_URI = "chmlerp://oauth/callback";
     public static final String SCOPE = "openid profile email phone offline_access chmlfrp_api";

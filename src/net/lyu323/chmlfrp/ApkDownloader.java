@@ -121,18 +121,6 @@ public final class ApkDownloader {
         return (f.isFile() && valid(f)) ? f : null;
     }
 
-    /**
-     * v4.3.7：给通知栏读当前进度快照，不打断下载线程。
-     * 返回 {done, total, speed, eta}；没有任务时 total/eta 为 -1。
-     */
-    public static long[] snapshot(String url) {
-        synchronized (LOCK) {
-            Task t = url == null ? null : TASKS.get(url);
-            if (t == null) return new long[]{0L, -1L, 0L, -1L};
-            return new long[]{t.done, t.total, t.speed, t.eta};
-        }
-    }
-
     /** 显式取消（保留分段，下次从断点续）。「关闭弹窗」不要调这个。 */
     public static void cancel(String url) {
         synchronized (LOCK) {

@@ -8,7 +8,7 @@ import org.json.JSONObject;
 /**
  * 登录会话：登录一次，之后自动续期，不用再点 OAuth。
  *
- * - access_token / refresh_token 经 Android Keystore AES-256-GCM 加密存档
+ * - access_token / refresh_token / 到期时间都持久化到本机
  * - 每次 App 启动调 ensure()：没过期直接用，快过期或已过期就用 refresh_token
  *   静默换新；新响应里带回新的 refresh_token 就轮换保存
  * - 用户手动填写的令牌（没有 refresh_token）保持原样，不尝试刷新
@@ -21,48 +21,36 @@ public final class Session {
     }
 
     /** 保存一次 OAuth 结果；expiresIn 单位秒，缺省按 30 天。 */
-    /** v6.9：保存 OAuth / login 结果。兼容令牌在顶层或 data 里，写完立刻回读校验。 */
-    public static boolean save(Context c, JSONObject o) {
+    public static void save(Context c, JSONObject o) {
         String at = o.optString("access_token", "");
+        if (at.length() == 0) return;
         String rt = o.optString("refresh_token", "");
         long expires = o.optLong("expires_in", 0L);
-        JSONObject d = o.optJSONObject("data");
-        if (at.length() == 0 && d != null) {
-            at = d.optString("access_token", d.optString("usertoken", ""));
-            rt = d.optString("refresh_token", rt);
-            long ex = d.optLong("expires_in", 0L);
-            if (ex > 0) expires = ex;
-        }
-        if (at.length() == 0) return false;
         if (expires <= 0) expires = 2592000L;   // 服务端没给就按 30 天
         long expiryAt = System.currentTimeMillis() + expires * 1000L;
-        String label = o.optString("username", "");
-        if (label.length() == 0 && d != null) label = d.optString("username", "");
-        Vault.migrate(c);
-        Vault.putCurrent(c, "chm", at, rt, label, "", label);
+        String oldRt = p(c).getString("refreshToken", "");
         p(c).edit()
+             .putString("accessToken", at)
+             .putString("refreshToken", rt.length() > 0 ? rt : oldRt)
              .putLong("tokenExpiry", expiryAt)
              .putString("tokenType", o.optString("token_type", "Bearer"))
              .putBoolean("oauthSession", true)
              .commit();
-        return token(c).length() > 0;
     }
 
     /** 手动填的令牌：不参与自动续期，但仍持久化。 */
     public static void saveManual(Context c, String token) {
-        Vault.migrate(c);
-        Vault.putCurrent(c, "chm", token == null ? "" : token.trim(), "", "", "", "");
-        p(c).edit().remove("tokenExpiry")
+        p(c).edit().putString("accessToken", token)
+             .remove("refreshToken").remove("tokenExpiry")
              .putBoolean("oauthSession", false).commit();
     }
 
     public static String token(Context c) {
-        Vault.migrate(c);
-        return Vault.token(c, "chm");
+        return p(c).getString("accessToken", "");
     }
 
     public static String refreshToken(Context c) {
-        return Vault.refresh(c, "chm");
+        return p(c).getString("refreshToken", "");
     }
 
     public static boolean isOauth(Context c) {
@@ -112,8 +100,8 @@ public final class Session {
     }
 
     public static void clear(Context c) {
-        Vault.logout(c, "chm");   // 只清当前指针，加密档案保留可切回
-        p(c).edit().remove("tokenExpiry").remove("tokenType")
+        p(c).edit().remove("accessToken").remove("refreshToken")
+             .remove("tokenExpiry").remove("tokenType")
              .putBoolean("oauthSession", false)
              .remove("token").remove("verifier").remove("state").commit();
     }
