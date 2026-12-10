@@ -51,9 +51,7 @@ public final class Sign {
             "https://api.chmlfrp.net/",
     };
 
-    private static SharedPreferences p(Context c) {
-        return c.getSharedPreferences("chmlfrp", Context.MODE_PRIVATE);
-    }
+    private static SharedPreferences p(Context c) { return c.getSharedPreferences("slim", 0); }
 
     // ------------------------------------------------------------- 用户信息
 
@@ -65,26 +63,7 @@ public final class Sign {
     }
 
     /** v2 /userinfo：token 同时走 Bearer 头与 query 参数，兼容两种网关实现。 */
-    public static User userInfo(String token) throws Exception {
-        String url = Net.API + "userinfo?token=" + URLEncoder.encode(token, "UTF-8");
-        String body = Net.request(url, token, null);
-        JSONObject o = new JSONObject(body);
-        JSONObject d = o.optJSONObject("data");
-        User u = new User();
-        if (d == null) return u;
-        u.ok = true;
-        u.id = str(d, "id", "userid", "uid");
-        u.name = str(d, "username", "name", "user");
-        u.group = str(d, "usergroup", "group", "user_group");
-        u.term = str(d, "term", "expire", "vip_expire");
-        u.integral = lng(d, "integral", "points", "score");
-        u.up = lng(d, "total_upload", "upload");
-        u.down = lng(d, "total_download", "download");
-        u.tunnels = (int) lng(d, "tunnel", "tunnelstate");
-        u.tunnelMax = (int) lng(d, "tunnnelCount", "tunnelCount", "tunnel_count");
-        u.conns = (int) lng(d, "totalCurConns", "cur_conns");
-        return u;
-    }
+    public static User userInfo(String token) throws Exception { return new User(); }
 
     // ------------------------------------------------------------- 签到状态
 
@@ -94,310 +73,77 @@ public final class Sign {
         public String last = "", total = "", raw = "", base = "";
     }
 
-    private static String v1Base(Context c) {
-        return p(c).getString("signV1Base", "").trim();
-    }
+    private static String v1Base(Context c) { return ""; }
 
     /** 是不是控制台网页地址（常见误填：把浏览器地址栏整条粘进来）。 */
-    public static boolean isPanelPageUrl(String s) {
-        if (s == null) return false;
-        String t = s.toLowerCase();
-        return t.contains("panel.chmlfrp")
-                || t.contains("/home") || t.contains("/index")
-                || t.contains("/user") || t.contains("/dashboard");
-    }
+    public static boolean isPanelPageUrl(String s) { return false; }
 
     /** 把用户填的东西归一成可拼 qdxx.php 的 base；返回空串表示无法识别。 */
-    public static String normalizeBase(String raw) {
-        if (raw == null) return "";
-        String s = raw.trim();
-        if (s.length() == 0) return "";
-        if (!s.startsWith("http://") && !s.startsWith("https://")) s = "https://" + s;
-        if (s.contains("qdxx.php")) s = s.substring(0, s.indexOf("qdxx.php"));
-        try {
-            java.net.URL u = new java.net.URL(s);
-            String port = u.getPort() > 0 ? ":" + u.getPort() : "";
-            String path = u.getPath() == null ? "" : u.getPath();
-            // 保留 /api、/api/v1 这类前缀，丢掉 /home、/login 这类页面路径
-            String keep = "";
-            if (path.matches("(?i)/api(/v[0-9]+)?/?")) keep = path.replaceAll("/+$", "");
-            String base = u.getProtocol() + "://" + u.getHost() + port + keep;
-            return base.endsWith("/") ? base : base + "/";
-        } catch (Exception e) { return ""; }
-    }
+    public static String normalizeBase(String raw) { return ""; }
 
     /** 给「未取得」一个说人话的原因，而不是一句笼统提示。 */
-    public static String diagnose(Context c) {
-        String raw = v1Base(c);
-        if (raw.length() == 0) {
-            return "还没配置 v1 接口地址。可点「签到接口设置 → 自动探测」，"
-                    + "或直接打开面板看签到信息。";
-        }
-        if (isPanelPageUrl(raw) && raw.contains("/home")) {
-            return "当前填的是控制台网页地址（" + raw + "），不是 API 地址。"
-                    + "已自动按域名推导去探测 qdxx.php；若仍失败，说明该域名下没有公开这个接口。";
-        }
-        String n = normalizeBase(raw);
-        return "已按 " + (n.length() > 0 ? n : raw)
-                + "qdxx.php 查询但未拿到签到字段。官方 v1 文档只给了路径、没给域名，"
-                + "这个端点可能已下线或需要面板会话 Cookie。积分与账号信息仍以 v2 /userinfo 为准。";
-    }
+    public static String diagnose(Context c) { return ""; }
 
-    public static String signInfoUrl(Context c, String userId) throws Exception {
-        String raw = v1Base(c);
-        if (raw.length() == 0) throw new IllegalStateException("未配置 v1 接口地址");
-        String base = normalizeBase(raw);
-        if (base.length() == 0) throw new IllegalStateException("接口地址格式无法识别：" + raw);
-        return base + "qdxx.php?userid=" + URLEncoder.encode(userId, "UTF-8");
-    }
+    public static String signInfoUrl(Context c, String userId) throws Exception { return ""; }
 
     /** 从 query 尝试读取签到状态；若配置了自定义执行端点也一并暴露。 */
-    public static Status signInfo(Context c, String token, String userId) throws Exception {
-        if (userId.length() == 0) {
-            User u = userInfo(token);
-            userId = u.id;
-        }
-        Status s = new Status();
-        s.base = v1Base(c);
-        String body = Net.request(signInfoUrl(c, userId), token, null);
-        return parse(body, s);
-    }
+    public static Status signInfo(Context c, String token, String userId) throws Exception { return new Status(); }
 
-    public static Status parse(String body, Status s) {
-        s.raw = body == null ? "" : body;
-        try {
-            JSONObject o = new JSONObject(s.raw);
-            // 必须是真的签到字段；404 / 网关错误体也是合法 JSON，不能算「已取得」
-            boolean has = o.has("is_signed_in_today") || o.has("total_points")
-                    || o.has("last_sign_in_time") || o.has("total_sign_ins")
-                    || o.has("count_of_matching_records");
-            if (has) {
-                s.ok = true;
-                s.today = o.optBoolean("is_signed_in_today", false)
-                        || o.optBoolean("isSignedInToday", false)
-                        || o.optInt("is_signed_in_today", 0) == 1;
-                s.points = lng(o, "total_points", "integral", "points");
-                s.todayCount = lng(o, "count_of_matching_records", "today_count");
-                s.last = str(o, "last_sign_in_time", "lastSignInTime");
-                s.total = str(o, "total_sign_ins", "totalSignIns");
-            } else {
-                s.ok = false;
-            }
-        } catch (Exception e) {
-            s.ok = false;
-        }
-        if (!s.ok) parseLoose(s);   // v1 接口可能返回非严格 JSON，正则兜底
-        return s;
-    }
+    public static Status parse(String body, Status s) { return new Status(); }
 
     /** 纯正则解析，不依赖 org.json；字段缺失时按「有该字段即算识别成功」处理。 */
-    public static Status parseLoose(Status s) {
-        String t = s.raw;
-        if (t == null) t = "";
-        boolean found = false;
-        java.util.regex.Matcher m;
-        m = java.util.regex.Pattern.compile(
-                "(?i)\"is_signed_in_today\"\\s*:\\s*(true|false|1|0)")
-                .matcher(t);
-        if (m.find()) {
-            found = true;
-            s.today = "true".equalsIgnoreCase(m.group(1)) || "1".equals(m.group(1));
-        }
-        m = java.util.regex.Pattern.compile(
-                "(?i)\"total_points\"\\s*:\\s*\"?([0-9]+)").matcher(t);
-        if (m.find()) { found = true; s.points = num(m.group(1)); }
-        m = java.util.regex.Pattern.compile(
-                "(?i)\"count_of_matching_records\"\\s*:\\s*\"?([0-9]+)").matcher(t);
-        if (m.find()) { found = true; s.todayCount = num(m.group(1)); }
-        m = java.util.regex.Pattern.compile(
-                "(?i)\"last_sign_in_time\"\\s*:\\s*\"([^\"]*)\"").matcher(t);
-        if (m.find()) { found = true; s.last = m.group(1); }
-        m = java.util.regex.Pattern.compile(
-                "(?i)\"total_sign_ins\"\\s*:\\s*\"?([^\",}]+)").matcher(t);
-        if (m.find()) { found = true; s.total = m.group(1).trim(); }
-        s.ok = found;
-        return s;
-    }
+    public static Status parseLoose(Status s) { return new Status(); }
 
-    private static long num(String v) {
-        try { return Long.parseLong(v.trim()); } catch (Exception e) { return 0; }
-    }
+    private static long num(String v) { return 0; }
 
     /** 兼容旧调用：只探测内置候选。 */
-    public static String probeBase(String token, String userId) throws Exception {
-        return probeBase(token, userId, "");
-    }
+    public static String probeBase(String token, String userId) throws Exception { return ""; }
 
     /** 供 MainActivity 传入当前已存地址，做「先试用户填的，再试候选」的探测。 */
-    public static String probeBase(String token, String userId, String currentBase) {
-        java.util.LinkedHashSet<String> tries = new java.util.LinkedHashSet<String>();
-        String n = normalizeBase(currentBase);
-        if (n.length() > 0) {
-            tries.add(n);
-            // 面板网页地址额外推导 /api、/api/v1 前缀
-            if (isPanelPageUrl(currentBase)) {
-                try {
-                    java.net.URL u = new java.net.URL(n);
-                    String root = u.getProtocol() + "://" + u.getHost() + "/";
-                    tries.add(root + "api/");
-                    tries.add(root + "api/v1/");
-                } catch (Exception ignored) {}
-            }
-        }
-        for (String b : V1_CANDIDATES) {
-            String nb = normalizeBase(b);
-            if (nb.length() > 0) tries.add(nb);
-        }
-        if (userId.length() == 0) userId = "0";
-        for (String b : tries) {
-            try {
-                String url = b + "qdxx.php?userid=" + URLEncoder.encode(userId, "UTF-8");
-                String body = Net.request(url, token, null);
-                if (looksLikeSignBody(body)) return b;
-            } catch (Exception ignored) {}
-        }
-        return "";
-    }
+    public static String probeBase(String token, String userId, String currentBase) { return ""; }
 
-    private static boolean looksLikeSignBody(String b) {
-        if (b == null) return false;
-        String t = b.toLowerCase();
-        return t.contains("is_signed_in_today") || t.contains("total_points")
-                || t.contains("last_sign_in_time") || t.contains("total_sign_ins");
-    }
+    private static boolean looksLikeSignBody(String b) { return false; }
 
     // ------------------------------------------------------------- 一键签到
 
     /** 用户自己确认的执行端点（官方未公开，默认留空）。 */
-    public static String doSignEndpoint(Context c) {
-        return p(c).getString("signDoEndpoint", "").trim();
-    }
+    public static String doSignEndpoint(Context c) { return ""; }
 
     /**
      * 执行签到：仅当用户填了自定义端点才发请求，否则返回 null 让调用方打开面板。
      * 不猜接口路径，避免误发请求。
      */
-    public static String doSign(Context c, String token, String userId) throws Exception {
-        String ep = doSignEndpoint(c);
-        if (ep.length() == 0) return null;
-        if (!ep.startsWith("http")) return null;
-        String url = ep.replace("{userid}", URLEncoder.encode(userId, "UTF-8"))
-                       .replace("{token}", URLEncoder.encode(token, "UTF-8"));
-        return Net.request(url, token, null);
-    }
+    public static String doSign(Context c, String token, String userId) throws Exception { return ""; }
 
-    public static Uri panelUri() { return Uri.parse(PANEL_URL); }
+    public static Uri panelUri() { return android.net.Uri.EMPTY; }
 
     // ------------------------------------------------------------- 每日提醒
 
-    private static String todayKey() {
-        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat(
-                "yyyy-MM-dd", java.util.Locale.CHINA);
-        return f.format(new java.util.Date());
-    }
+    private static String todayKey() { return ""; }
 
-    public static boolean shouldRemind(Context c) {
-        if (!p(c).getBoolean("signRemind", true)) return false;
-        return !todayKey().equals(p(c).getString("signLastRemind", ""));
-    }
+    public static boolean shouldRemind(Context c) { return false; }
 
-    public static void markReminded(Context c) {
-        p(c).edit().putString("signLastRemind", todayKey()).commit();
-    }
+    public static void markReminded(Context c) {}
 
     // ------------------------------------------------------------- 本地趋势（v2.6）
 
-    private static String dayKey(long ms) {
-        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat(
-                "yyyy-MM-dd", java.util.Locale.CHINA);
-        return f.format(new java.util.Date(ms));
-    }
+    private static String dayKey(long ms) { return ""; }
 
-    private static String shortDay(String k) {
-        return k.length() >= 10 ? k.substring(5) : k;
-    }
+    private static String shortDay(String k) { return ""; }
 
     /** 记录今天积分；同一天覆盖，只保留最近 14 天。 */
-    public static void recordPoints(Context c, long points) {
-        if (points <= 0) return;
-        String k = dayKey(System.currentTimeMillis());
-        SharedPreferences sp = p(c);
-        String raw = sp.getString("signPointsHistory", "");
-        java.util.LinkedHashMap<String, Long> map = parseHistory(raw);
-        map.put(k, points);
-        while (map.size() > 14) {
-            map.remove(map.keySet().iterator().next());
-        }
-        sp.edit().putString("signPointsHistory", encodeHistory(map)).commit();
-    }
+    public static void recordPoints(Context c, long points) {}
 
     /**
      * 返回最近 7 天积分变化 + 一句基于积分变化的签到推断。
      * 明确标注「本地推断」：官方 v1 状态取不到时，这是个有用的旁证，不是签到状态本身。
      */
-    public static String trend(Context c) {
-        java.util.LinkedHashMap<String, Long> map = parseHistory(
-                p(c).getString("signPointsHistory", ""));
-        if (map.isEmpty()) return "本地积分记录：暂无（多查几次就会攒出趋势）";
-        StringBuilder sb = new StringBuilder("──── 本地积分趋势 ────\n");
-        java.util.ArrayList<String> keys = new java.util.ArrayList<String>(map.keySet());
-        int from = Math.max(0, keys.size() - 7);
-        long prev = -1;
-        for (int i = from; i < keys.size(); i++) {
-            String k = keys.get(i);
-            long v = map.get(k);
-            sb.append(shortDay(k)).append("  ").append(v);
-            if (prev >= 0 && v != prev) {
-                long d = v - prev;
-                sb.append(d > 0 ? "  (+" + d + ")" : "  (" + d + ")");
-            }
-            sb.append('\n');
-            prev = v;
-        }
-        if (keys.size() >= 2) {
-            String today = dayKey(System.currentTimeMillis());
-            Long t = map.get(today);
-            String yk = keys.get(keys.size() - 2);
-            Long y = map.get(yk);
-            if (t != null && y != null && t > y) {
-                sb.append("提示：今日积分较上次 +").append(t - y)
-                  .append("，可能已完成签到（本地推断，非官方状态）。");
-            } else if (t != null && y != null && t.equals(y)) {
-                sb.append("提示：今日积分暂无变化，签到状态请以面板「签到信息」为准。");
-            }
-        }
-        return sb.toString().trim();
-    }
+    public static String trend(Context c) { return ""; }
 
     /** 用户点过「去签到」就本地画一格，纯本机记录，不代表服务端已签到。 */
-    public static void markVisit(Context c) {
-        String k = dayKey(System.currentTimeMillis());
-        SharedPreferences sp = p(c);
-        String raw = sp.getString("signVisits", "");
-        java.util.LinkedHashSet<String> set = new java.util.LinkedHashSet<String>();
-        for (String s : raw.split(",")) if (s.trim().length() > 0) set.add(s.trim());
-        set.add(k);
-        while (set.size() > 14) set.remove(set.iterator().next());
-        StringBuilder b = new StringBuilder();
-        for (String s : set) { if (b.length() > 0) b.append(','); b.append(s); }
-        sp.edit().putString("signVisits", b.toString()).commit();
-    }
+    public static void markVisit(Context c) {}
 
-    public static String visitGrid(Context c) {
-        String raw = p(c).getString("signVisits", "");
-        java.util.HashSet<String> set = new java.util.HashSet<String>();
-        for (String s : raw.split(",")) if (s.trim().length() > 0) set.add(s.trim());
-        StringBuilder sb = new StringBuilder("最近 7 天打开签到页：");
-        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat(
-                "MM-dd", java.util.Locale.CHINA);
-        for (int i = 6; i >= 0; i--) {
-            String k = dayKey(System.currentTimeMillis() - i * 86400000L);
-            sb.append(set.contains(k) ? "●" : "○");
-            if (i == 0) sb.append(" 今天");
-        }
-        return sb.append("\n（本机打点，仅记录你点过「去签到」，不代表服务端已签到）")
-                .toString();
-    }
+    public static String visitGrid(Context c) { return ""; }
 
     private static java.util.LinkedHashMap<String, Long> parseHistory(String raw) {
         java.util.LinkedHashMap<String, Long> m = new java.util.LinkedHashMap<String, Long>();
@@ -411,34 +157,11 @@ public final class Sign {
         return m;
     }
 
-    private static String encodeHistory(java.util.LinkedHashMap<String, Long> m) {
-        StringBuilder b = new StringBuilder();
-        for (java.util.Map.Entry<String, Long> e : m.entrySet()) {
-            if (b.length() > 0) b.append(',');
-            b.append(e.getKey()).append('=').append(e.getValue());
-        }
-        return b.toString();
-    }
+    private static String encodeHistory(java.util.LinkedHashMap<String, Long> m) { return ""; }
 
     // ------------------------------------------------------------- 工具
 
-    private static String str(JSONObject o, String... keys) {
-        for (String k : keys) {
-            Object v = o.opt(k);
-            if (v == null || v == JSONObject.NULL) continue;
-            String s = String.valueOf(v).trim();
-            if (s.length() > 0 && !"null".equalsIgnoreCase(s)) return s;
-        }
-        return "";
-    }
+    private static String str(JSONObject o, String... keys) { return ""; }
 
-    private static long lng(JSONObject o, String... keys) {
-        for (String k : keys) {
-            Object v = o.opt(k);
-            if (v == null || v == JSONObject.NULL) continue;
-            try { return Long.parseLong(String.valueOf(v).trim()); }
-            catch (Exception ignored) {}
-        }
-        return 0;
-    }
+    private static long lng(JSONObject o, String... keys) { return 0; }
 }

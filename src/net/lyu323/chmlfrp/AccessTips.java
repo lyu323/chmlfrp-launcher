@@ -50,38 +50,9 @@ public final class AccessTips {
     };
 
     /** 免费三级域名的「一键修法」：https → http。 */
-    public static String forceHttp(String raw) {
-        if (raw == null) return "";
-        String s = raw.trim();
-        if (s.startsWith("https://")) s = "http://" + s.substring(8);
-        else if (!s.startsWith("http://") && s.length() > 0) s = "http://" + s;
-        return s;
-    }
+    public static String forceHttp(String raw) { return ""; }
 
-    public static String httpNote(String raw) {
-        return "把 https:// 改成 http://（免费三级域名没有对应证书）\n\n"
-             + "原地址  " + raw + "\n"
-             + "改之后  " + forceHttp(raw) + "\n\n"
-             + "复制上面这行粘贴到浏览器地址栏，别让它又自动补回 https。\n"
-             + "「云端加速 / 安全升级 HTTPS」开着的话先关掉。";
-    }
+    public static String httpNote(String raw) { return ""; }
 
-    public static String guide() {
-        return "📖 3 分钟上手\n\n"
-             + "① 这个 App 是干什么的\n"
-             + "   它只是「本地启动器」，把手机上的服务通过 ChmlFrp / Cpolar 隧道发出去。\n"
-             + "   本 App 不提供任何服务器、节点、域名或证书；账号、令牌、节点、可用性由官方决定。\n\n"
-             + "② 公网从哪来\n"
-             + "   手机服务 → frpc/cpolar 隧道 → 官方节点 → 公网地址。\n"
-             + "   所以你必须有账号、有效令牌、控制台里建好的隧道（本地端口要对得上）。\n\n"
-             + "③ 最快跑通一次\n"
-             + "   1. 在控制台建隧道，填对本地端口\n"
-             + "   2. 本机先开 http://127.0.0.1:端口 确认服务正常\n"
-             + "   3. 回本 App 启动隧道，看状态变成「已连接」\n"
-             + "   4. 复制控制台给的完整 http:// 地址，在浏览器打开\n\n"
-             + "④ 打不开时先查这两条\n"
-             + "   · 「页面不存在」→ 隧道没连上，或本地端口上根本没有服务\n"
-             + "   · 「-159 / 证书名不匹配」→ 用了 https://，改成 http://\n\n"
-             + "记住：先本机 127.0.0.1 能开，再谈公网。";
-    }
+    public static String guide() { return ""; }
 }

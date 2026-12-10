@@ -119,20 +119,7 @@ public final class Templates {
     };
 
     /** 内核支持 TOML 时两套都给，否则只给 INI（避免用户插入跑不起来的配置）。 */
-    public static String[] names(boolean tomlCapable) {
-        if (!tomlCapable) return INI_NAMES.clone();
-        String[] out = new String[INI_NAMES.length + TOML_NAMES.length];
-        System.arraycopy(INI_NAMES, 0, out, 0, INI_NAMES.length);
-        System.arraycopy(TOML_NAMES, 0, out, INI_NAMES.length, TOML_NAMES.length);
-        return out;
-    }
+    public static String[] names(boolean tomlCapable) { return new String[0]; }
 
-    public static String get(boolean tomlCapable, int i) {
-        if (!tomlCapable) {
-            return INI_BODIES[i >= 0 && i < INI_BODIES.length ? i : 0];
-        }
-        if (i < INI_BODIES.length) return INI_BODIES[i];
-        int j = i - INI_BODIES.length;
-        return TOML_BODIES[j >= 0 && j < TOML_BODIES.length ? j : 0];
-    }
+    public static String get(boolean tomlCapable, int i) { return ""; }
 }

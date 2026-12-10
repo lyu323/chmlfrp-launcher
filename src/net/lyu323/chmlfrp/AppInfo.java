@@ -36,7 +36,7 @@ public final class AppInfo {
     private AppInfo() {}
 
     /** 版本号：改版本时只改这里，再同步 Manifest 与 build.sh。 */
-    public static final String VERSION = "3.6.7";
+    public static final String VERSION = "3.6.6";
     public static final int VERSION_CODE = 30;
     public static final String NAME = "ChmlFrp 启动器";
     public static final String KERNEL = "libfrpc.so";
