@@ -1,5 +1,17 @@
 # ChmlFrp 启动器
 
+**v6.7.0 三仓库同步：多账号加密档案 + 永久登录更安全 + 功能修复**
+
+- 多账号：账号列表/切换、保存当前、添加（密码登录或粘贴令牌）、重命名、删除；统一壳同时管 ChmlFrp + Cpolar 两套档案。
+- 安全：Android Keystore AES-256-GCM 加密令牌，SP 无明文；首次启动迁移旧明文即删；切换/删除/查看完整令牌需系统锁屏凭据；密码不落盘。
+- 修复：功能中心 idAt 错位、多账号切换写读不一致、官方参数启动与主题假开关、签到端点诚实说明、Cpolar 明文令牌。
+- UI：白卡细描边、分割线内缩、统一按压反馈、弹窗 180ms 入场。
+- 纯 Java 实现；三仓库各 1 个整体单包，沿用原签名可直接覆盖升级。
+
+---
+
+# ChmlFrp 启动器
+
 **v6.6.0 三仓库同步：官方文档登录 + 真实详情 + 外观中心 + 精简无用入口**
 
 - 按 docs.chmlfrp.net/API/v2 与 www.cpolar.com/docs 重做：/login 账号密码永久登录、/userinfo 17 字段、/tunnel 19 字段、/node + /nodeinfo、/qdxx.php；cpolar authtoken + cpolar.yml + 9200/4040。

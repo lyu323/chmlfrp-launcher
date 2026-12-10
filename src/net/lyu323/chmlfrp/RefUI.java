@@ -396,6 +396,7 @@ public final class RefUI {
         go.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { act.onStart(idx); }
         });
+        press(go);
         bottom.addView(go);
         View fill = new View(a);
         bottom.addView(fill, new LinearLayout.LayoutParams(0, 1, 1f));
@@ -449,8 +450,8 @@ public final class RefUI {
                     cv.setScaleX(0.94f);
                     cv.setScaleY(0.94f);
                     cv.animate().alpha(1f).scaleX(1f).scaleY(1f)
-                            .setDuration(200)
-                            .setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f))
+                            .setDuration(180)
+                            .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
                             .start();
                 } catch (Throwable ignored) {}
 
@@ -559,6 +560,7 @@ public final class RefUI {
             row.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) { h.dlg.dismiss(); cb.onIndex(w); }
             });
+            press(row);
             h.box.addView(row);
             if (i != names.length - 1) {
                 View ln = new View(a);
@@ -669,15 +671,7 @@ public final class RefUI {
             it.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) { dlg.dismiss(); act.onMenu(page, index, w); }
             });
-            // v6.6：按压反馈，不再靠系统默认高亮方块
-            it.setOnTouchListener(new View.OnTouchListener() {
-                public boolean onTouch(View v, android.view.MotionEvent e) {
-                    if (e.getAction() == android.view.MotionEvent.ACTION_DOWN) v.setAlpha(0.55f);
-                    else if (e.getAction() == android.view.MotionEvent.ACTION_UP
-                            || e.getAction() == android.view.MotionEvent.ACTION_CANCEL) v.setAlpha(1f);
-                    return false;
-                }
-            });
+            press(it);
             list.addView(it);
             if (i != items.length - 1) {
                 View line = new View(a);
@@ -1143,6 +1137,20 @@ public final class RefUI {
             new String[]{"官方 /login，令牌存本机，不保存密码", "/tunnel 全字段：地址 / 端口 / 状态 / 流量",
                          "/node + /nodeinfo：负载 / 内存 / 在线时长", "authtoken / yml / 9200 / 4040"},
             new int[]{80, 81, 82, 83}), lp(0, 8));
+
+        // ---- 多账号（v6.7：加密档案 + 锁屏凭据） ----
+        b.addView(section("多账号"), lp(0, 16));
+        b.addView(featureGroup("",
+            new int[]{14, 15, 11, 16},
+            new String[]{"账号列表 / 切换", "保存当前账号", "添加账号", "重命名 / 管理"},
+            new String[]{"切换前需验证本机锁屏凭据", "给当前令牌起个名字存档",
+                         "账号密码登录或粘贴令牌", "档案只存本机加密库"},
+            new int[]{90, 91, 92, 93}), lp(0, 4));
+        b.addView(featureGroup("",
+            new int[]{16, 15},
+            new String[]{"安全与永久登录说明", "删除账号"},
+            new String[]{"Keystore 加密 / 密码不落盘 / 敏感操作验身份", "需锁屏凭据确认"},
+            new int[]{95, 94}), lp(0, 8));
     }
 
     /** 多行等宽感详情卡：13sp、单行不折、细分割线，纯文本不装饰。 */
@@ -1325,7 +1333,7 @@ public final class RefUI {
     private LinearLayout card() {
         LinearLayout l = new LinearLayout(a);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.setBackground(round(CARD, 16));
+        l.setBackground(cardBg());   // v6.7：1px 细描边
         int p = dp(a, 16);
         l.setPadding(p, p, p, p);
         return l;
@@ -1396,8 +1404,9 @@ public final class RefUI {
     }
 
     private View section(String s) {
-        TextView t = tv(s, 15, BLUE_DK, false);
-        t.setPadding(dp(a, 2), dp(a, 10), 0, dp(a, 8));
+        TextView t = tv(s, 14, BLUE_DK, false);
+        t.setPadding(dp(a, 4), dp(a, 12), 0, dp(a, 7));
+        t.setLetterSpacing(0.02f);
         return t;
     }
 
@@ -1423,10 +1432,13 @@ public final class RefUI {
         }
         r.addView(tx, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        r.addView(tv("›", 18, SUB, false));
+        TextView arrow = tv("›", 17, SUB, false);
+        arrow.setAlpha(0.6f);
+        r.addView(arrow);
         r.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { act.onFeature(fid); }
         });
+        press(r);
         return r;
     }
 
@@ -1449,9 +1461,30 @@ public final class RefUI {
         return g;
     }
 
+    /** v6.7：统一按压反馈，替掉系统默认高亮方块。 */
+    private void press(View v) {
+        v.setOnTouchListener(new View.OnTouchListener() {
+            public boolean onTouch(View x, android.view.MotionEvent e) {
+                if (e.getAction() == android.view.MotionEvent.ACTION_DOWN) {
+                    x.setAlpha(0.55f);
+                    x.setScaleX(0.985f); x.setScaleY(0.985f);
+                } else if (e.getAction() == android.view.MotionEvent.ACTION_UP
+                        || e.getAction() == android.view.MotionEvent.ACTION_CANCEL) {
+                    x.setAlpha(1f);
+                    x.setScaleX(1f); x.setScaleY(1f);
+                }
+                return false;
+            }
+        });
+    }
+
     private View divider() {
         View v = new View(a);
         v.setBackgroundColor(LINE);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(a, 1)));
+        p.leftMargin = dp(a, 16); p.rightMargin = dp(a, 16);
+        v.setLayoutParams(p);
         return v;
     }
 
@@ -1806,6 +1839,7 @@ public final class RefUI {
             t.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) { switchTo(idx); }
             });
+            press(t);
             dock.addView(t, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             tabs[i] = t; tabIcons[i] = ic; tabLabels[i] = lb;

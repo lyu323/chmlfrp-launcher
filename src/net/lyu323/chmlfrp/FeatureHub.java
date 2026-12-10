@@ -144,9 +144,23 @@ public final class FeatureHub {
         {72, 4, "更新包变体", "三仓库 Release 入口", 0},
     };
 
-    public static int count() { return F.length; }
-    /** 功能中心列表下标 → 功能 id（F 可能稀疏，不能直接把下标当 id）。 */
-    public static int idAt(int i) { return (Integer) F[i][0]; }
+    /** v6.7：只统计可见项，避免标题写 73 实际列 52。 */
+    public static int count() {
+        int n = 0;
+        for (int i = 0; i < F.length; i++) if (on((Integer) F[i][0])) n++;
+        return n;
+    }
+    /** v6.7 修复：allNames 已过滤 OFF，这里必须按「可见序号」取 id，
+     *  之前直接 F[i][0] 会点 A 跳到 B，甚至越界。 */
+    public static int idAt(int i) {
+        int n = 0;
+        for (int k = 0; k < F.length; k++) {
+            if (!on((Integer) F[k][0])) continue;
+            if (n == i) return (Integer) F[k][0];
+            n++;
+        }
+        return -1;
+    }
     private static Object[] f(int id) { return F[id]; }
     public static String title(int id) { return (String) f(id)[2]; }
     public static String sub(int id) { return (String) f(id)[3]; }
@@ -257,6 +271,8 @@ public final class FeatureHub {
             }
             case 7: {
                 boolean on = idx == 1;
+                // sp(a) 即 "chmlfrp"，FrpService 启动分支会读这个 key 决定
+                // EXTRA_MODE=official(-u/-p) 还是 config（v6.7 起真生效）
                 sp(a).edit().putBoolean("officialStart", on).apply();
                 if (idx == 2) return "官方参数启动会改用 -u <token> -p <隧道ID>，"
                         + "不读本机配置；仅部分内核支持，失败请切回本地配置。";
@@ -278,6 +294,9 @@ public final class FeatureHub {
                 return v.length() > 0 ? "已筛选：" + v : "已显示全部日志";
             }
             case 46: {
+                if (idx == 1) return "ChmlFrp 官方文档只有 /qdxx.php（查询签到信息），"
+                        + "没有公开『执行签到』端点。官方面板签到带人机验证码，App 不绕过；"
+                        + "这项配置保留为空，不会假装能签到。";
                 if (idx == 3) return "v1 地址：" + dash(biz(a).getString("signV1Base", ""))
                         + "\n签到端点：" + dash(biz(a).getString("signDoEndpoint", ""))
                         + "\n用户 ID：" + dash(biz(a).getString("signUserId", ""));
@@ -287,17 +306,14 @@ public final class FeatureHub {
                         "用户 ID（留空自动从 /userinfo 获取）"}[idx]);
             }
             case 57: {
-                ui(a).edit().putInt("themeId", idx).apply();
-                return "已切换主题「" + themeNames()[idx] + "」，返回主界面后生效。";
+                // v6.7：真接 Skin 预设，不再写没人读的 themeId 假开关
+                Skin.setPreset(a, idx % Skin.presetNames().length);
+                Skin.apply(a);
+                return "已切换外观主题「" + Skin.presetNames()[idx % Skin.presetNames().length]
+                        + "」（" + themeNames()[idx] + "），即时生效。";
             }
-            case 58: {
-                ui(a).edit().putInt("glassLevel", idx).apply();
-                return "液态玻璃级别已设为 " + options(58)[idx];
-            }
-            case 59: {
-                ui(a).edit().putBoolean("splash3d", idx == 0).apply();
-                return idx == 0 ? "已开启 3D 启动动画" : "已关闭 3D 启动动画";
-            }
+            case 58: return "液态玻璃装饰项已在 v6.6 移除：这类特效既不精致也拖慢弹窗，不再提供。";
+            case 59: return "3D 启动特效已在 v6.6 移除：只增加耗电与启动延迟，不再提供。";
             case 60: {
                 switch (idx) {
                     case 0: return "通知栏显示字段在「设置 → 通知栏字段设置」里勾选（15 项）。";
@@ -499,7 +515,7 @@ public final class FeatureHub {
     }
     private static String engineCheck(Context c) {
         StringBuilder b = new StringBuilder("引擎 / 版本自检\n\n");
-        b.append(nl("App 版本", "3.14.0"))
+        b.append(nl("App 版本", "3.15.0"))
          .append(nl("更新仓库", "lyu323/chmlfrp-launcher"))
          .append(nl("包名", c.getPackageName()));
         b.append('\n').append(kernelText(c)).append('\n').append(configInfo(c));
@@ -799,7 +815,7 @@ public final class FeatureHub {
     }
 
     private static String selfCheck(Context c) {
-        StringBuilder b = new StringBuilder("一键自检 · ChmlFrp 启动器 v3.14.0\n\n");
+        StringBuilder b = new StringBuilder("一键自检 · ChmlFrp 启动器 v3.15.0\n\n");
         b.append(deviceText()).append('\n');
         b.append(mem(c)).append('\n');
         b.append(kernelText(c)).append('\n');
@@ -872,7 +888,7 @@ public final class FeatureHub {
 
     private static String versionScan(Context c) {
         StringBuilder b = new StringBuilder("版本与架构扫描\n\n");
-        b.append(nl("App 版本", "3.14.0")).append(nl("更新仓库", "lyu323/chmlfrp-launcher"))
+        b.append(nl("App 版本", "3.15.0")).append(nl("更新仓库", "lyu323/chmlfrp-launcher"))
          .append(nl("主 ABI", Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "—"))
          .append(nl("全部 ABI", join(Build.SUPPORTED_ABIS)));
         try {
@@ -1127,7 +1143,7 @@ public final class FeatureHub {
          .append("四、事实边界\n")
          .append("  官方 API 没有的字段（邮箱 / 剩余流量 / 带宽 / 注册时间 / 节点负载）统一显示 —。\n")
          .append("  签到有人机验证码，App 不绕过；内核为第三方闭源二进制，不随源码分发。\n\n")
-         .append("版本 3.14.0 · 仓库 lyu323/chmlfrp-launcher");
+         .append("版本 3.15.0 · 仓库 lyu323/chmlfrp-launcher");
         return b.toString();
     }
     private static String license() {
@@ -1166,12 +1182,12 @@ public final class FeatureHub {
     }
     private static String versionHistory() {
         return "版本时间线\n\n"
-             + "v6.6.0  官方文档登录 / 外观中心：历史完整版所有功能搬回新 UI 框架，UI 字号与弹窗优化\n"
+             + "v6.7.0  多账号加密 / 功能修复：历史完整版所有功能搬回新 UI 框架，UI 字号与弹窗优化\n"
              + "v6.3.0  功能全量排查修复：双引擎账号、真保活锁、真预检/测速/通知字段、单包合并\n"
              + "v6.2.0  真实数据回归：接回官方 API，清除写死示例值\n"
              + "v6.1.0  五页白卡 UI 框架与胶囊 Dock 重构\n"
              + "v5.1.0  双引擎完整控制台（历史功能基线）\n\n"
-             + "当前版本 3.14.0 · 更新源 lyu323/chmlfrp-launcher";
+             + "当前版本 3.15.0 · 更新源 lyu323/chmlfrp-launcher";
     }
     private static String tokenWhy() {
         return "令牌为什么会过期\n\n"

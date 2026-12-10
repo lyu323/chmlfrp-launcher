@@ -8,7 +8,7 @@ import org.json.JSONObject;
 /**
  * 登录会话：登录一次，之后自动续期，不用再点 OAuth。
  *
- * - access_token / refresh_token / 到期时间都持久化到本机
+ * - access_token / refresh_token 经 Android Keystore AES-256-GCM 加密存档
  * - 每次 App 启动调 ensure()：没过期直接用，快过期或已过期就用 refresh_token
  *   静默换新；新响应里带回新的 refresh_token 就轮换保存
  * - 用户手动填写的令牌（没有 refresh_token）保持原样，不尝试刷新
@@ -28,10 +28,10 @@ public final class Session {
         long expires = o.optLong("expires_in", 0L);
         if (expires <= 0) expires = 2592000L;   // 服务端没给就按 30 天
         long expiryAt = System.currentTimeMillis() + expires * 1000L;
-        String oldRt = p(c).getString("refreshToken", "");
+        // v6.7：令牌进 Keystore 加密档案，SP 不再留明文
+        Vault.migrate(c);
+        Vault.putCurrent(c, "chm", at, rt, o.optString("username", ""), "", o.optString("username", ""));
         p(c).edit()
-             .putString("accessToken", at)
-             .putString("refreshToken", rt.length() > 0 ? rt : oldRt)
              .putLong("tokenExpiry", expiryAt)
              .putString("tokenType", o.optString("token_type", "Bearer"))
              .putBoolean("oauthSession", true)
@@ -40,17 +40,19 @@ public final class Session {
 
     /** 手动填的令牌：不参与自动续期，但仍持久化。 */
     public static void saveManual(Context c, String token) {
-        p(c).edit().putString("accessToken", token)
-             .remove("refreshToken").remove("tokenExpiry")
+        Vault.migrate(c);
+        Vault.putCurrent(c, "chm", token == null ? "" : token.trim(), "", "", "", "");
+        p(c).edit().remove("tokenExpiry")
              .putBoolean("oauthSession", false).commit();
     }
 
     public static String token(Context c) {
-        return p(c).getString("accessToken", "");
+        Vault.migrate(c);
+        return Vault.token(c, "chm");
     }
 
     public static String refreshToken(Context c) {
-        return p(c).getString("refreshToken", "");
+        return Vault.refresh(c, "chm");
     }
 
     public static boolean isOauth(Context c) {
@@ -100,8 +102,8 @@ public final class Session {
     }
 
     public static void clear(Context c) {
-        p(c).edit().remove("accessToken").remove("refreshToken")
-             .remove("tokenExpiry").remove("tokenType")
+        Vault.logout(c, "chm");   // 只清当前指针，加密档案保留可切回
+        p(c).edit().remove("tokenExpiry").remove("tokenType")
              .putBoolean("oauthSession", false)
              .remove("token").remove("verifier").remove("state").commit();
     }

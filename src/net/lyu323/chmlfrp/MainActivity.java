@@ -40,6 +40,8 @@ public class MainActivity extends Activity
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         sp = getSharedPreferences(PREF, MODE_PRIVATE);
+        // v6.7：旧版明文令牌首次启动迁入 Android Keystore 加密档案
+        try { Vault.migrate(this); } catch (Throwable ignored) {}
         data.dates = RefUI.last7Days();
         handleCallback(getIntent());
         loadData();
@@ -191,6 +193,12 @@ public class MainActivity extends Activity
             return;
         }
         switch (id) {
+            case 90: acctList(false); return;                     // 多账号列表/切换
+            case 91: acctSave(); return;
+            case 92: acctAdd(); return;
+            case 93: acctList(true); return;                      // 管理（重命名/删除）
+            case 94: acctDelete(); return;
+            case 95: ui.showInfo("安全与永久登录", Vault.securityText(this0()), null); return;
             case 80: bizPwdLogin(); return;                       // 官方 /login 永久登录
             case 81: detail("官方隧道详情", data.account.tunnelDetail); return;
             case 82: detail("官方节点详情", data.account.nodeDetail); return;
@@ -277,6 +285,143 @@ public class MainActivity extends Activity
         });
     }
 
+    // ================================================================
+    // v6.7 多账号：加密档案 + 锁屏凭据确认
+    // ================================================================
+    private void acctList(final boolean manage) {
+        Vault.migrate(this0());
+        if (Vault.count(this0()) == 0) {
+            ui.showInfo("多账号", "还没有保存的账号。\n\n"
+                    + "点「账号密码登录」或「添加账号」后，令牌会存进本机加密档案，"
+                    + "之后可随时切换，不用反复登录。", null);
+            return;
+        }
+        ui.showPickSub(manage ? "管理账号" : "切换账号",
+                Vault.names(this0()), Vault.subs(this0()), new RefUI.PickCb() {
+            public void onIndex(int i) {
+                Vault.A a = Vault.at(this0(), i);
+                if (a == null) return;
+                if (manage) acctManage(a);
+                else guard("use:" + a.id);
+            }
+        });
+    }
+
+    private void acctManage(final Vault.A a) {
+        ui.showPick("管理「" + a.label + "」",
+                new String[]{"重命名", "查看完整令牌（需验证）", "删除账号"},
+                new RefUI.PickCb() {
+            public void onIndex(int w) {
+                if (w == 0) {
+                    input("重命名账号", a.label, new TextCb() {
+                        public void onText(String v) {
+                            Vault.rename(this0(), a.id, v);
+                            refresh(); toast("已重命名");
+                        }
+                    });
+                } else if (w == 1) guard("show:" + a.id);
+                else guard("del:" + a.id);
+            }
+        });
+    }
+
+    private void acctSave() {
+        Vault.migrate(this0());
+        input("给当前账号起个名字（留空自动生成）", "", new TextCb() {
+            public void onText(String label) {
+                int n = 0;
+                for (String eng : Vault.ENGINES) {
+                    String tok = Vault.token(this0(), eng);
+                    if (tok.length() == 0) continue;
+                    Vault.putCurrent(this0(), eng, tok, Vault.refresh(this0(), eng),
+                            label, Vault.label(this0(), eng), "");
+                    n++;
+                }
+                refresh();
+                toast(n == 0 ? "当前没有登录账号，先登录再保存" : "已保存 " + n + " 个账号到加密档案");
+            }
+        });
+    }
+
+    private void acctAdd() {
+        ui.showPick("添加账号", new String[]{
+                "账号密码登录（ChmlFrp 官方 /login）",
+                "粘贴令牌 / authtoken",
+                "取消"}, new RefUI.PickCb() {
+            public void onIndex(int w) {
+                if (w == 0) bizPwdLogin();
+                else if (w == 1) acctPaste();
+            }
+        });
+    }
+
+    private void acctPaste() {
+        final String[] engs = Vault.ENGINES;
+        if (engs.length == 1) { acctPasteFor(engs[0]); return; }
+        String[] names = new String[engs.length];
+        for (int i = 0; i < engs.length; i++) names[i] = Vault.engineName(engs[i]);
+        ui.showPick("令牌属于哪个服务？", names, new RefUI.PickCb() {
+            public void onIndex(int i) { acctPasteFor(engs[i]); }
+        });
+    }
+
+    private void acctPasteFor(final String eng) {
+        input("粘贴 " + Vault.engineName(eng) + " 令牌（只存本机加密库）", "",
+                new TextCb() {
+            public void onText(final String tok) {
+                if (tok.trim().length() == 0) { toast("令牌不能为空"); return; }
+                input("给这个账号起个名字（留空自动）", "", new TextCb() {
+                    public void onText(String label) {
+                        Vault.migrate(this0());
+                        Vault.putCurrent(this0(), eng, tok.trim(), "", label, "", "");
+                        refresh();
+                        toast("已加入加密档案并设为当前，正在拉取数据");
+                        bizPull();
+                    }
+                });
+            }
+        });
+    }
+
+    private void acctDelete() {
+        Vault.migrate(this0());
+        if (Vault.count(this0()) == 0) { toast("没有可删除的账号"); return; }
+        ui.showPickSub("删除账号", Vault.names(this0()), Vault.subs(this0()),
+                new RefUI.PickCb() {
+            public void onIndex(int i) {
+                Vault.A a = Vault.at(this0(), i);
+                if (a != null) guard("del:" + a.id);
+            }
+        });
+    }
+
+    /** 敏感操作先过系统锁屏凭据；没锁屏时明确告知并降级为「仅本机加密」。 */
+    private void guard(String action) {
+        if (Vault.guard(this0(), 6602, action)) {
+            toast("请验证本机锁屏凭据");
+        } else {
+            toast("设备未设锁屏：已保留 Keystore 加密，但未做二次身份验证");
+            applyGuard(action);
+        }
+    }
+
+    private void applyGuard(String p) {
+        if (p == null || p.length() == 0) return;
+        if (p.startsWith("use:")) {
+            boolean ok = Vault.useId(this0(), p.substring(4));
+            refresh();
+            toast(ok ? "已切换账号，正在拉取数据" : "切换失败：档案不存在");
+            if (ok) bizPull(true);
+        } else if (p.startsWith("del:")) {
+            Vault.remove(this0(), p.substring(4));
+            refresh(); toast("账号已从加密档案删除（令牌密文一并移除）");
+        } else if (p.startsWith("show:")) {
+            String t = Vault.reveal(this0(), p.substring(5));
+            ui.showInfo("完整令牌（仅本次显示）",
+                    t.length() == 0 ? "—" : t + "\n\n不会写入日志或剪贴板，关闭即消失。", null);
+        }
+    }
+
     @Override protected void onActivityResult(int req, int res, Intent data2) {
         super.onActivityResult(req, res, data2);
         if (req == 6601 && res == RESULT_OK && data2 != null && data2.getData() != null) {
@@ -284,6 +429,10 @@ public class MainActivity extends Activity
             Skin.apply(this0());
             ui.refresh();
             toast(r);
+        } else if (req == 6602) {
+            String p = Vault.takePending(this0());
+            if (res != RESULT_OK) { toast("已取消（未验证身份）"); return; }
+            applyGuard(p);
         }
     }
 
@@ -516,7 +665,10 @@ public class MainActivity extends Activity
         } else {
             try { FrpService.want(this0(), true); } catch (Throwable ignored) {}
             s = new Intent(this0(), FrpService.class).setAction(FrpService.ACTION_START);
-            s.putExtra(FrpService.EXTRA_MODE, "config");
+            // v6.7：官方参数启动开关真正落地（官方文档 -u <token> -p <隧道ID>）
+            boolean official = getSharedPreferences("chmlfrp", MODE_PRIVATE)
+                    .getBoolean("officialStart", false);
+            s.putExtra(FrpService.EXTRA_MODE, official ? "official" : "config");
             s.putExtra(FrpService.EXTRA_UTOKEN, Session.token(this0()));
             s.putExtra(FrpService.EXTRA_PID, t.id);
             try {
