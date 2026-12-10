@@ -261,7 +261,7 @@ public class MainActivity extends Activity {
         card.setBackground(g);
 
         // 头部：圆形地球标 + #ID 名称 + 来源标签
-        LinearLayout head = row(card);
+        LinearLayout head = row(null);
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.addView(new GlobeIcon(this), new LinearLayout.LayoutParams(dp(42), dp(42)));
         LinearLayout names = new LinearLayout(this);
@@ -292,7 +292,7 @@ public class MainActivity extends Activity {
         }
         if (c.extra.length() > 0) card.addView(sub(c.extra, 12), lp(0, 8));
 
-        LinearLayout ops = row(card);
+        LinearLayout ops = row(null);
         ops.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(WRAP, WRAP);
         bp.topMargin = dp(16);
@@ -395,7 +395,7 @@ public class MainActivity extends Activity {
             g.setColor(CARD); g.setCornerRadius(dp(20)); g.setStroke(1, LINE);
             card.setBackground(g);
 
-            LinearLayout head = row(card);
+            LinearLayout head = row(null);
             head.setGravity(Gravity.CENTER_VERTICAL);
             String h = (n.id.length() > 0 ? "#" + n.id + "  " : "") + (n.name.length() > 0 ? n.name : "\u8282\u70b9");
             TextView ht = title(h, 19, true);
@@ -491,7 +491,7 @@ public class MainActivity extends Activity {
         g.setColor(PINKBG); g.setCornerRadius(dp(20)); g.setStroke(1, 0xFFF2CBD7);
         card.setBackground(g);
 
-        LinearLayout head = row(card);
+        LinearLayout head = row(null);
         head.setGravity(Gravity.CENTER_VERTICAL);
         if (userTitle.length() > 0) {
             TextView av = new TextView(this);
