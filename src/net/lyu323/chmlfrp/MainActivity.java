@@ -60,12 +60,20 @@ public class MainActivity extends Activity {
 
     private FrameLayout rootView, pageHost;
     private View refreshFabV, refreshIconV, refreshSpinV;
+    private AlertDialog loginDlg = null;
     private boolean refreshing = false;
     private final View[] pages = new View[5];
     private final View[] tabs = new View[5];
     private int sel = 0;
 
     private LinearLayout tunnelListV, nodeListV, userBoxV, eventListV;
+    private LinearLayout nodeStatsV, nodeFlowV;
+    private EditText nodeSearchV;
+    private View onlineBoxV, overloadBoxV;
+    private TextView briefV, detailV;
+    private String nodeQuery = "";
+    private boolean nodeOnlyOnline = false, nodeNotOverload = false, nodeDetailed = false;
+    private long lastNodeInfo = 0;
     private TextView accV, cfgV, stateV, nodeCountV, darkToastV;
     private EditText searchV;
     private String filter = "";
@@ -82,11 +90,14 @@ public class MainActivity extends Activity {
         public String id = "", name = "", type = "", official = "", local = "";
         public String node = "", domain = "", conn = "", extra = "";
         public boolean running = false;
+        public org.json.JSONObject raw = null;   // 官方 /tunnel 单条原始响应
         public String title() { return (id.length() > 0 ? "#" + id + "  " : "") + (name.length() > 0 ? name : "\u672a\u547d\u540d"); }
     }
     public static final class NodeCard {
         public String src = "CHM", id = "", name = "", state = "";
-        public String tunnel = "", conn = "", load = "", proto = "", uptime = "", traffic = "";
+        public String area = "", group = "", notes = "", china = "", web = "", udp = "", fangyu = "";
+        public String proto = "", load = "", cpu = "", bw = "", cores = "", ver = "", ip = "";
+        public String uptime = "", trafficOut = "", tunnel = "", conn = "", traffic = "";
     }
 
     @Override protected void onCreate(Bundle b) {
@@ -150,7 +161,7 @@ public class MainActivity extends Activity {
         dpp.leftMargin = dp(12); dpp.rightMargin = dp(12); dpp.bottomMargin = dp(14);
         rootView.addView(dock, dpp);
 
-        // 固定悬浮刷新钮：位于 Dock 上方，不随内容滚动；点击变转圈，刷新完恢复
+        // 固定悬浮刷新钮：右上角，像导航栏一样固定；点击变转圈，刷新完恢复
         FrameLayout fab = new FrameLayout(this);
         GradientDrawable fg = new GradientDrawable();
         fg.setColor(0xF4FFFFFF); fg.setCornerRadius(dp(22)); fg.setStroke(1, LINE);
@@ -164,8 +175,8 @@ public class MainActivity extends Activity {
             @Override public void onClick(View v) { doRefresh(); }
         });
         refreshFabV = fab;
-        FrameLayout.LayoutParams fpp = new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.BOTTOM | Gravity.RIGHT);
-        fpp.rightMargin = dp(18); fpp.bottomMargin = dp(92);
+        FrameLayout.LayoutParams fpp = new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP | Gravity.RIGHT);
+        fpp.rightMargin = dp(16); fpp.topMargin = dp(10);
         rootView.addView(refreshFabV, fpp);
         setContentView(rootView);
         setSel(0);
@@ -177,7 +188,7 @@ public class MainActivity extends Activity {
         tg.setColor(DARK); tg.setCornerRadius(dp(14));
         darkToastV.setBackground(tg); darkToastV.setVisibility(View.GONE);
         FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM);
-        tp.leftMargin = dp(16); tp.rightMargin = dp(16); tp.bottomMargin = dp(148);
+        tp.leftMargin = dp(16); tp.rightMargin = dp(16); tp.bottomMargin = dp(104);
         rootView.addView(darkToastV, tp);
 
         if (Build.VERSION.SDK_INT >= 23) {
@@ -190,10 +201,10 @@ public class MainActivity extends Activity {
                     p.bottomMargin = dp(14) + nav;
                     rootView.getChildAt(1).setLayoutParams(p);
                     FrameLayout.LayoutParams q = (FrameLayout.LayoutParams) darkToastV.getLayoutParams();
-                    q.bottomMargin = dp(148) + nav;
+                    q.bottomMargin = dp(104) + nav;
                     darkToastV.setLayoutParams(q);
                     FrameLayout.LayoutParams r = (FrameLayout.LayoutParams) refreshFabV.getLayoutParams();
-                    r.bottomMargin = dp(92) + nav;
+                    r.topMargin = top + dp(10);
                     refreshFabV.setLayoutParams(r);
                     return ins;
                 }
@@ -222,7 +233,9 @@ public class MainActivity extends Activity {
         setRefreshing(true);
         try {
             if (sel == 2) { renderLog(); h.postDelayed(stopRefresh, 420); }
-            else { pullRemote(true); h.postDelayed(stopRefresh, 2200); }
+            else if (sel == 1 && nodeDetailed) {
+                pullRemote(true); pullNodeInfos(); h.postDelayed(stopRefresh, 2600);
+            } else { pullRemote(true); h.postDelayed(stopRefresh, 2200); }
         } catch (Throwable t) { setRefreshing(false); }
     }
     private final Runnable stopRefresh = new Runnable() {
@@ -260,6 +273,7 @@ public class MainActivity extends Activity {
         }
         try { refreshInfo(); } catch (Throwable ignored) {}
         if (i == 1 || i == 3) pullRemote(false);
+        if (i == 1 && nodeDetailed) pullNodeInfos();
         if (i == 2) renderLog();
     }
 
@@ -396,7 +410,7 @@ public class MainActivity extends Activity {
 
         LinearLayout ops = row(null);
         ops.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(WRAP, WRAP);
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(WRAP, dp(38));
         bp.topMargin = dp(14);
         ops.addView(pill(c.running ? "\u25a0  \u505c\u6b62" : "\u25b6  \u542f\u52a8",
                 new View.OnClickListener() {
@@ -412,6 +426,10 @@ public class MainActivity extends Activity {
         });
         ops.addView(more, new LinearLayout.LayoutParams(WRAP, WRAP));
         card.addView(ops, new LinearLayout.LayoutParams(MATCH, WRAP));
+        card.setClickable(true);
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { tunnelDetail(c); }
+        });
         return card;
     }
 
@@ -432,6 +450,191 @@ public class MainActivity extends Activity {
             c.drawLine(w / 2f, h * 0.27f, w * 0.26f, h * 0.72f, l);
             c.drawLine(w / 2f, h * 0.27f, w * 0.74f, h * 0.72f, l);
         }
+    }
+
+    // ================================================================ 隧道官方详情（图3 底部卡片）
+    private AlertDialog detailDlg = null;
+    private LinearLayout detailBoxV = null;
+    private Card detailCard = null;
+    private TextView dnsResultV = null;
+
+    /** 从官方 /tunnel 响应缓存里按 name/id 取单条原始对象，绝不编字段。 */
+    private org.json.JSONObject findTunnelRaw(String name, String id) {
+        if (detailCard != null && detailCard.raw != null) return detailCard.raw;
+        try {
+            String body = getSharedPreferences("chmlfrp", MODE_PRIVATE).getString("tunnelListJson", "");
+            org.json.JSONArray a = arrayOf(body);
+            if (a == null) return null;
+            for (int i = 0; i < a.length(); i++) {
+                org.json.JSONObject o = a.optJSONObject(i);
+                if (o == null) continue;
+                String n = pick(o, "name", "tunnel_name"), q = pick(o, "id", "proxyid", "tunnel_id");
+                if ((name.length() > 0 && name.equals(n)) || (id.length() > 0 && id.equals(q))) return o;
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    private void tunnelDetail(final Card c) {
+        detailCard = c;
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable wg = new GradientDrawable();
+        wg.setColor(0xFFFFFFFF); wg.setCornerRadius(dp(22));
+        wrap.setBackground(wg);
+        wrap.setPadding(0, dp(10), 0, dp(18));
+
+        View handle = new View(this);
+        GradientDrawable hg = new GradientDrawable();
+        hg.setColor(0xFFE4D2D9); hg.setCornerRadius(dp(3));
+        handle.setBackground(hg);
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(dp(38), dp(4));
+        hp.gravity = Gravity.CENTER_HORIZONTAL; hp.bottomMargin = dp(12);
+        wrap.addView(handle, hp);
+
+        int maxH = (int) (getResources().getDisplayMetrics().heightPixels * 0.70);
+        ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.setLayoutParams(new LinearLayout.LayoutParams(MATCH, maxH));
+        detailBoxV = new LinearLayout(this);
+        detailBoxV.setOrientation(LinearLayout.VERTICAL);
+        detailBoxV.setPadding(dp(22), dp(6), dp(22), dp(8));
+        sv.addView(detailBoxV, new ScrollView.LayoutParams(MATCH, WRAP));
+        wrap.addView(sv);
+        renderTunnelDetail();
+
+        AlertDialog d = new AlertDialog.Builder(this).setView(wrap).create();
+        try {
+            android.view.Window w = d.getWindow();
+            if (w != null) {
+                w.setGravity(Gravity.BOTTOM);
+                w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+            }
+        } catch (Throwable ignored) {}
+        d.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(DialogInterface x) {
+                detailBoxV = null; detailCard = null; dnsResultV = null; detailDlg = null;
+            }
+        });
+        d.show(); detailDlg = d;
+
+        // 打开即向官方拉一次最新 /tunnel，回来重绘详情，保证不是空壳
+        pullRemote(true);
+        h.postDelayed(detailRefresh, 900);
+        h.postDelayed(detailRefresh, 2600);
+    }
+    private final Runnable detailRefresh = new Runnable() {
+        @Override public void run() { try { renderTunnelDetail(); } catch (Throwable ignored) {} }
+    };
+
+    private View detailRow(String k, String v, boolean copyable) {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.VERTICAL);
+        r.setPadding(0, dp(13), 0, 0);
+        r.addView(sub(k, 12), lp(0, 0));
+        LinearLayout vr = row(null);
+        vr.setGravity(Gravity.CENTER_VERTICAL);
+        TextView tv = title(v, 15, false);
+        tv.setSingleLine(false);
+        vr.addView(tv, new LinearLayout.LayoutParams(0, WRAP, 1));
+        if (copyable) {
+            TextView cp = new TextView(this);
+            cp.setText("\u590d\u5236"); cp.setTextSize(12); cp.setTextColor(ACCENT);
+            cp.setPadding(dp(10), dp(5), dp(6), dp(5));
+            final String val = v;
+            cp.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View x) { copy(val); toast("\u5df2\u590d\u5236"); }
+            });
+            vr.addView(cp, new LinearLayout.LayoutParams(WRAP, WRAP));
+        }
+        r.addView(vr, lp(0, 4));
+        return r;
+    }
+
+    private void renderTunnelDetail() {
+        if (detailBoxV == null || detailCard == null) return;
+        detailBoxV.removeAllViews();
+        final Card c = detailCard;
+        org.json.JSONObject raw = findTunnelRaw(c.name, c.id);
+        String ty = c.type.toUpperCase();
+        String head = (c.name.length() > 0 ? c.name : "\u96a7\u9053")
+                + " (" + (c.id.length() > 0 ? "#" + c.id + "  \u00b7  " : "")
+                + (ty.length() > 0 ? ty : c.src) + ")";
+        TextView t = title(head, 21, true);
+        t.setSingleLine(false);
+        detailBoxV.addView(t, lp(0, 4));
+        detailBoxV.addView(sub(c.src.equals("CPO") ? "CPO  \u00b7  cpolar \u672c\u673a\u914d\u7f6e"
+                : "CHM  \u00b7  ChmlFrp \u5b98\u65b9\u6570\u636e", 12), lp(0, 5));
+        detailBoxV.addView(hair(12));
+
+        if (raw != null) {
+            String node = pick(raw, "node", "nodename");
+            String ip = pick(raw, "ip", "realIp");
+            if (node.length() > 0)
+                detailBoxV.addView(detailRow("\u8282\u70b9", node + (ip.length() > 0 ? " (" + ip + ")" : ""), false), lp(0, 0));
+            String lip = pick(raw, "localip", "local_ip"), lp2 = pick(raw, "nport", "localport");
+            if (lip.length() > 0 || lp2.length() > 0)
+                detailBoxV.addView(detailRow("\u672c\u5730\u670d\u52a1", lip + (lp2.length() > 0 ? ":" + lp2 : ""), false), lp(0, 0));
+            String dorp = pick(raw, "dorp", "domain", "connectaddress");
+            if (dorp.length() > 0)
+                detailBoxV.addView(detailRow("\u7ed1\u5b9a\u57df\u540d / \u5916\u7f51\u7aef\u53e3", dorp, true), lp(0, 0));
+            String proto = pick(raw, "ap", "protocol");
+            if (proto.length() == 0) proto = ty;
+            if (proto.length() > 0) detailBoxV.addView(detailRow("\u4f20\u8f93\u534f\u8bae", proto, false), lp(0, 0));
+            String st = officialState(pick(raw, "state", "online"));
+            String ns = officialState(pick(raw, "nodestate"));
+            if (st.length() > 0) detailBoxV.addView(detailRow("\u96a7\u9053\u72b6\u6001", st, false), lp(0, 0));
+            if (ns.length() > 0) detailBoxV.addView(detailRow("\u8282\u70b9\u72b6\u6001", ns, false), lp(0, 0));
+            String up = pick(raw, "uptime", "laststart", "last_start");
+            if (up.length() > 0) detailBoxV.addView(detailRow("\u4e0a\u6b21\u542f\u52a8", up, false), lp(0, 0));
+            String enc = pick(raw, "encryption"), cmp = pick(raw, "compression");
+            if (enc.length() > 0 || cmp.length() > 0)
+                detailBoxV.addView(detailRow("\u52a0\u5bc6 / \u538b\u7f29",
+                        (enc.length() > 0 ? enc : "\u2014") + "  /  " + (cmp.length() > 0 ? cmp : "\u2014"), false), lp(0, 0));
+            String ver = pick(raw, "client_version", "frpc_version");
+            if (ver.length() > 0) detailBoxV.addView(detailRow("frpc \u7248\u672c", ver, false), lp(0, 0));
+            String conns = pick(raw, "cur_conns", "connections");
+            if (conns.length() > 0) detailBoxV.addView(detailRow("\u5f53\u524d\u8fde\u63a5", conns, false), lp(0, 0));
+            String in = humanBytes(pick(raw, "today_traffic_in")), out = humanBytes(pick(raw, "today_traffic_out"));
+            if (in.length() > 0 || out.length() > 0)
+                detailBoxV.addView(detailRow("\u4eca\u65e5\u6d41\u91cf", "\u5165 " + in + "  /  \u51fa " + out, false), lp(0, 0));
+        } else if ("CPO".equals(c.src)) {
+            if (c.node.length() > 0) detailBoxV.addView(detailRow("\u5730\u533a", c.node, false), lp(0, 0));
+            if (c.extra.length() > 0) detailBoxV.addView(detailRow("\u672c\u5730\u670d\u52a1", c.extra, false), lp(0, 0));
+            if (c.type.length() > 0) detailBoxV.addView(detailRow("\u534f\u8bae", c.type, false), lp(0, 0));
+            if (c.domain.length() > 0) detailBoxV.addView(detailRow("\u8fde\u63a5", c.domain, true), lp(0, 0));
+            detailBoxV.addView(sub("cpolar \u5b98\u65b9\u65e0\u516c\u5f00\u96a7\u9053\u8be6\u60c5\u63a5\u53e3\uff0c\u4ee5\u4e0a\u4e3a\u672c\u673a cpolar.yml \u771f\u5b9e\u914d\u7f6e", 11), lp(0, 14));
+        } else {
+            detailBoxV.addView(sub("\u6b63\u5728\u4ece\u5b98\u65b9\u83b7\u53d6\u8be5\u96a7\u9053\u8be6\u60c5\u2026\uff0c\u8bf7\u7a0d\u5019\u6216\u70b9\u53f3\u4e0a\u89d2\u5237\u65b0", 12), lp(0, 16));
+        }
+
+        dnsResultV = sub("", 12);
+        detailBoxV.addView(dnsResultV, lp(0, 12));
+        final String dom = raw != null ? pick(raw, "dorp", "domain", "connectaddress") : c.domain;
+        boolean dot = dom.indexOf('.') > 0;
+        if (dot) {
+            detailBoxV.addView(btn("\u68c0\u6d4b\u57df\u540d DNS \u89e3\u6790", true, new View.OnClickListener() {
+                @Override public void onClick(View v) { resolveDns(dom); }
+            }), lp(0, 16));
+        }
+    }
+
+    /** 真解析：不写死任何 IP。 */
+    private void resolveDns(final String dom) {
+        if (dnsResultV != null) dnsResultV.setText("\u6b63\u5728\u89e3\u6790 " + dom + " \u2026");
+        new Thread(new Runnable() {
+            @Override public void run() {
+                String r;
+                try { r = java.net.InetAddress.getByName(dom).getHostAddress(); }
+                catch (Throwable t) { r = "\u89e3\u6790\u5931\u8d25\uff1a" + t.getMessage(); }
+                final String out = r;
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        if (dnsResultV != null) dnsResultV.setText(dom + "  \u2192  " + out);
+                    }
+                });
+            }
+        }, "dns").start();
     }
 
     private void tunnelMenu(final Card c) {
@@ -489,28 +692,217 @@ public class MainActivity extends Activity {
     private void fillNodePage(LinearLayout box) {
         box.addView(title("\u8282\u70b9\u76d1\u63a7", 22, true), lp(0, 0));
         box.addView(hair(12));
+
+        nodeStatsV = new LinearLayout(this);
+        nodeStatsV.setOrientation(LinearLayout.VERTICAL);
+        box.addView(nodeStatsV, lp(0, 12));
+        nodeFlowV = new LinearLayout(this);
+        nodeFlowV.setOrientation(LinearLayout.HORIZONTAL);
+        box.addView(nodeFlowV, lp(0, 8));
+
+        nodeSearchV = new EditText(this);
+        nodeSearchV.setHint("\u641c\u7d22\u8282\u70b9\u540d\u79f0\u6216 ID\u2026");
+        nodeSearchV.setTextSize(12); nodeSearchV.setTextColor(TEXT);
+        nodeSearchV.setHintTextColor(0xFFB9A8AF);
+        nodeSearchV.setSingleLine(true);
+        nodeSearchV.setPadding(dp(12), dp(9), dp(12), dp(9));
+        GradientDrawable sg = new GradientDrawable();
+        sg.setColor(0xFFF7EDF1); sg.setCornerRadius(dp(12));
+        nodeSearchV.setBackground(sg);
+        nodeSearchV.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence a, int b, int c, int d) {}
+            @Override public void onTextChanged(CharSequence a, int b, int c, int d) {}
+            @Override public void afterTextChanged(Editable e) {
+                nodeQuery = e.toString().trim(); renderNodeCards();
+            }
+        });
+        box.addView(nodeSearchV, lp(0, 12));
+
+        LinearLayout flt = row(null);
+        flt.setGravity(Gravity.CENTER_VERTICAL);
+        View c1 = nodeCheck("\u4ec5\u5728\u7ebf", 1);
+        flt.addView(c1, new LinearLayout.LayoutParams(0, WRAP, 1));
+        View c2 = nodeCheck("\u672a\u8fc7\u8f7d", 2);
+        flt.addView(c2, new LinearLayout.LayoutParams(0, WRAP, 1));
+        flt.addView(nodeSegment(), new LinearLayout.LayoutParams(0, WRAP, 2));
+        box.addView(flt, new LinearLayout.LayoutParams(MATCH, WRAP));
+
         nodeCountV = title("\u8282\u70b9\u5217\u8868 (0)", 14, true);
         nodeCountV.setTextColor(ACCENT);
-        box.addView(nodeCountV, lp(0, 12));
-        cfgV = sub("", 12); box.addView(cfgV, lp(0, 5));
-        stateV = sub("", 12); box.addView(stateV, lp(0, 3));
+        box.addView(nodeCountV, lp(0, 14));
         nodeListV = new LinearLayout(this);
         nodeListV.setOrientation(LinearLayout.VERTICAL);
         box.addView(nodeListV, lp(0, 10));
+        renderNodeStats();
         renderNodeCards();
+    }
+
+    /** 自绘复选框：不引第三方控件、不用 emoji。 */
+    private View nodeCheck(String label, final int kind) {
+        LinearLayout r = row(null);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        final View box = new View(this);
+        box.setLayoutParams(new LinearLayout.LayoutParams(dp(14), dp(14)));
+        if (kind == 1) onlineBoxV = box; else overloadBoxV = box;
+        paintCheck(box, kind == 1 ? nodeOnlyOnline : nodeNotOverload);
+        TextView t = sub(label, 11);
+        t.setPadding(dp(7), 0, 0, 0);
+        r.addView(box); r.addView(t);
+        r.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (kind == 1) nodeOnlyOnline = !nodeOnlyOnline; else nodeNotOverload = !nodeNotOverload;
+                paintCheck(box, kind == 1 ? nodeOnlyOnline : nodeNotOverload);
+                renderNodeCards();
+            }
+        });
+        return r;
+    }
+    private void paintCheck(View v, boolean on) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(on ? ACCENT : 0x00000000);
+        g.setCornerRadius(dp(3)); g.setStroke(1, on ? ACCENT : 0xFFD9C4CC);
+        v.setBackground(g);
+    }
+    /** 简略 / 详细 分段控件。 */
+    private View nodeSegment() {
+        LinearLayout r = row(null);
+        r.setGravity(Gravity.CENTER_VERTICAL | Gravity.RIGHT);
+        LinearLayout seg = new LinearLayout(this);
+        seg.setOrientation(LinearLayout.HORIZONTAL);
+        GradientDrawable sg = new GradientDrawable();
+        sg.setColor(0xFFFBF3F6); sg.setCornerRadius(dp(12)); sg.setStroke(1, LINE);
+        seg.setBackground(sg);
+        briefV = segText("\u7b80\u7565", !nodeDetailed);
+        detailV = segText("\u8be6\u7ec6", nodeDetailed);
+        seg.addView(briefV); seg.addView(detailV);
+        briefV.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { setNodeDetailed(false); }
+        });
+        detailV.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { setNodeDetailed(true); }
+        });
+        r.addView(seg, new LinearLayout.LayoutParams(WRAP, WRAP));
+        return r;
+    }
+    private TextView segText(String s, boolean on) {
+        TextView t = new TextView(this);
+        t.setText(s); t.setTextSize(11); t.setGravity(Gravity.CENTER);
+        t.setTextColor(on ? 0xFF7A4052 : MUTED);
+        t.setPadding(dp(13), dp(6), dp(13), dp(6));
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(on ? 0xFFF6DCE5 : 0x00000000); g.setCornerRadius(dp(11));
+        t.setBackground(g);
+        return t;
+    }
+    private void setNodeDetailed(boolean on) {
+        nodeDetailed = on;
+        paintSeg(briefV, !on); paintSeg(detailV, on);
+        renderNodeCards();
+        if (on) pullNodeInfos();
+    }
+    private void paintSeg(TextView t, boolean on) {
+        if (t == null) return;
+        t.setTextColor(on ? 0xFF7A4052 : MUTED);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(on ? 0xFFF6DCE5 : 0x00000000); g.setCornerRadius(dp(11));
+        t.setBackground(g);
+    }
+
+    /** 统计卡里的真实聚合：节点数来自 /node，隧道/连接/流量来自 /tunnel 原始字段。 */
+    private void renderNodeStats() {
+        if (nodeStatsV == null || nodeFlowV == null) return;
+        nodeStatsV.removeAllViews(); nodeFlowV.removeAllViews();
+        int total = nodes.size(), checked = 0, online = 0;
+        for (int i = 0; i < nodes.size(); i++) {
+            NodeCard n = nodes.get(i);
+            if (n.state.length() > 0) {
+                checked++;
+                if ("\u5728\u7ebf".equals(n.state)) online++;
+            }
+        }
+        int myTunnels = 0; long conns = 0, tin = 0, tout = 0;
+        for (int i = 0; i < cards.size(); i++) {
+            Card c = cards.get(i);
+            if (!"CHM".equals(c.src)) continue;
+            myTunnels++;
+            if (c.raw == null) continue;
+            try { conns += Long.parseLong(pick(c.raw, "cur_conns", "connections")); } catch (Throwable ignored) {}
+            try { tin += Long.parseLong(pick(c.raw, "today_traffic_in")); } catch (Throwable ignored) {}
+            try { tout += Long.parseLong(pick(c.raw, "today_traffic_out")); } catch (Throwable ignored) {}
+        }
+
+        LinearLayout top = row(null);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        View big = statCard("\u8282\u70b9\u603b\u6570", String.valueOf(total),
+                checked > 0 ? "\u5df2\u68c0\u6d4b\u5728\u7ebf " + online + " / " + checked : "\u5f85\u68c0\u6d4b", true);
+        top.addView(big, new LinearLayout.LayoutParams(0, WRAP, 1));
+        LinearLayout right = new LinearLayout(this);
+        right.setOrientation(LinearLayout.VERTICAL);
+        right.setPadding(dp(8), 0, 0, 0);
+        right.addView(statCard("\u6211\u7684\u96a7\u9053", String.valueOf(myTunnels), "", false), lp(0, 0));
+        right.addView(statCard("\u5f53\u524d\u8fde\u63a5", String.valueOf(conns), "", false), lp(0, 8));
+        top.addView(right, new LinearLayout.LayoutParams(0, WRAP, 1));
+        nodeStatsV.addView(top, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        LinearLayout flow = row(null);
+        flow.addView(statCard("\u4eca\u65e5\u5165\u7ad9", humanBytes(String.valueOf(tin)), "\u2193", false),
+                new LinearLayout.LayoutParams(0, WRAP, 1));
+        View out = statCard("\u4eca\u65e5\u51fa\u7ad9", humanBytes(String.valueOf(tout)), "\u2191", false);
+        LinearLayout.LayoutParams op = new LinearLayout.LayoutParams(0, WRAP, 1);
+        op.leftMargin = dp(8); flow.addView(out, op);
+        nodeFlowV.addView(flow, new LinearLayout.LayoutParams(MATCH, WRAP));
+    }
+
+    private View statCard(String label, String value, String extra, boolean big) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(13), dp(11), dp(13), dp(11));
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(big ? 0xFFF8DCE5 : CARD);
+        g.setCornerRadius(dp(15)); g.setStroke(1, big ? 0xFFF2CBD7 : LINE);
+        c.setBackground(g);
+        if (big) {
+            TextView tick = new TextView(this);
+            tick.setText("\u2713"); tick.setTextSize(14); tick.setTextColor(0xFFFFFFFF);
+            tick.setGravity(Gravity.CENTER);
+            GradientDrawable tg = new GradientDrawable();
+            tg.setColor(0xFFB8657C); tg.setCornerRadius(dp(13));
+            tick.setBackground(tg);
+            c.addView(tick, new LinearLayout.LayoutParams(dp(26), dp(26)));
+            c.addView(sub(label, 11), lp(0, 12));
+        } else {
+            c.addView(sub(label, 11), lp(0, 0));
+        }
+        TextView v = title(value, big ? 24 : 19, true);
+        v.setSingleLine(true); v.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        c.addView(v, lp(0, 4));
+        if (extra.length() > 0) c.addView(sub(extra, 10), lp(0, 3));
+        return c;
+    }
+
+    private boolean nodeVisible(NodeCard n) {
+        if (nodeQuery.length() > 0 && !(n.name + " " + n.id + " " + n.area)
+                .toLowerCase().contains(nodeQuery.toLowerCase())) return false;
+        if (nodeOnlyOnline && !"\u5728\u7ebf".equals(n.state)) return false;
+        if (nodeNotOverload && n.load.length() > 0) {
+            try { if (Double.parseDouble(n.load) > 80) return false; } catch (Throwable ignored) {}
+        }
+        return true;
     }
 
     private void renderNodeCards() {
         if (nodeListV == null) return;
         nodeListV.removeAllViews();
-        if (nodeCountV != null) nodeCountV.setText("\u8282\u70b9\u5217\u8868 (" + nodes.size() + ")");
+        renderNodeStats();
+        int shown = 0;
         for (int i = 0; i < nodes.size(); i++) {
-            NodeCard n = nodes.get(i);
+            final NodeCard n = nodes.get(i);
+            if (!nodeVisible(n)) continue;
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
-            card.setPadding(dp(13), dp(11), dp(13), dp(11));
+            card.setPadding(dp(14), dp(12), dp(14), dp(12));
             GradientDrawable g = new GradientDrawable();
-            g.setColor(CARD); g.setCornerRadius(dp(14)); g.setStroke(1, LINE);
+            g.setColor(CARD); g.setCornerRadius(dp(15)); g.setStroke(1, LINE);
             card.setBackground(g);
 
             LinearLayout head = row(null);
@@ -518,11 +910,11 @@ public class MainActivity extends Activity {
             String h = (n.id.length() > 0 ? "#" + n.id + "  " : "") + (n.name.length() > 0 ? n.name : "\u8282\u70b9");
             TextView ht = title(h, 16, true);
             ht.setTextColor(ACCENT);
-            LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(0, WRAP, 1);
-            head.addView(ht, hp);
+            ht.setSingleLine(true); ht.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            head.addView(ht, new LinearLayout.LayoutParams(0, WRAP, 1));
             if (n.state.length() > 0) {
                 TextView st = title(n.state, 13, false);
-                st.setTextColor(n.state.contains("\u79bb\u7ebf") ? 0xFFCC5566 : 0xFF5B9E76);
+                st.setTextColor("\u79bb\u7ebf".equals(n.state) ? 0xFFCC5566 : 0xFF5B9E76);
                 head.addView(st, new LinearLayout.LayoutParams(WRAP, WRAP));
             }
             if (false) {
@@ -532,25 +924,103 @@ public class MainActivity extends Activity {
             }
             card.addView(head, new LinearLayout.LayoutParams(MATCH, WRAP));
 
-            StringBuilder m = new StringBuilder();
-            if (n.tunnel.length() > 0) m.append("\u96a7\u9053 ").append(n.tunnel);
-            if (n.conn.length() > 0) m.append(m.length() > 0 ? " \u00b7 " : "").append("\u8fde\u63a5 ").append(n.conn);
-            if (n.load.length() > 0) m.append(m.length() > 0 ? " \u00b7 " : "").append(n.load).append(" \u8d1f\u8f7d");
-            if (m.length() > 0) card.addView(sub(m.toString(), 11), lp(0, 8));
-            if (n.load.length() > 0 && isNumber(n.load.replace("%", "").trim()))
-                card.addView(loadBar(Integer.parseInt(n.load.replace("%", "").trim())), lp(0, 10));
+            StringBuilder meta = new StringBuilder();
+            if (n.area.length() > 0) meta.append(n.area);
+            if (n.group.length() > 0) meta.append(meta.length() > 0 ? "  \u00b7  " : "").append("\u7ec4 ").append(n.group);
+            if ("yes".equalsIgnoreCase(n.china)) meta.append(meta.length() > 0 ? "  \u00b7  " : "").append("\u5927\u9646");
+            if (meta.length() > 0) card.addView(sub(meta.toString(), 11), lp(0, 8));
+
+            if (n.load.length() > 0) {
+                int pct;
+                try { pct = (int) Double.parseDouble(n.load); } catch (Throwable t) { pct = -1; }
+                if (pct >= 0) card.addView(loadBar(pct), lp(0, 8));
+            }
             card.addView(hair(8));
             if (n.proto.length() > 0) card.addView(kv("\u652f\u6301\u534f\u8bae", n.proto));
-            if (n.uptime.length() > 0) card.addView(kv("\u8fd0\u884c\u65f6\u957f", n.uptime));
-            if (n.traffic.length() > 0) card.addView(kv("\u4eca\u65e5\u6d41\u91cf", n.traffic));
-            nodeListV.addView(card, lp(0, i == 0 ? 0 : 8));
+            if ("yes".equalsIgnoreCase(n.fangyu) || "true".equalsIgnoreCase(n.fangyu))
+                card.addView(kv("\u9632\u5fa1", "\u5df2\u5f00\u542f"));
+            if (nodeDetailed) {
+                if (n.bw.length() > 0) card.addView(kv("\u5e26\u5bbd\u4f7f\u7528\u7387", n.bw + "%"));
+                if (n.cpu.length() > 0) card.addView(kv("1 \u5206\u949f\u8d1f\u8f7d", n.cpu));
+                if (n.cores.length() > 0) card.addView(kv("CPU \u6838\u5fc3", n.cores));
+                if (n.ver.length() > 0) card.addView(kv("frps \u7248\u672c", n.ver));
+                if (n.ip.length() > 0) card.addView(kv("\u8282\u70b9 IP", n.ip));
+                if (n.trafficOut.length() > 0) card.addView(kv("\u4f20\u51fa\u603b\u6d41\u91cf", n.trafficOut));
+                if (n.uptime.length() > 0) card.addView(kv("\u5728\u7ebf\u65f6\u957f", n.uptime));
+            }
+            if (n.notes.length() > 0) card.addView(sub(n.notes, 10), lp(0, 8));
+            nodeListV.addView(card, lp(0, shown == 0 ? 0 : 9));
+            shown++;
         }
-        if (nodes.isEmpty()) {
-            TextView t = sub("\u5b98\u65b9\u672a\u8fd4\u56de\u8282\u70b9\u6570\u636e\uff0c\u4e0d\u5c55\u793a\u5047\u5217\u8868", 13);
-            t.setPadding(dp(4), dp(10), dp(4), dp(6));
+        if (nodeCountV != null) nodeCountV.setText("\u8282\u70b9\u5217\u8868 (" + nodes.size() + ")");
+        if (shown == 0) {
+            TextView t = sub(nodes.isEmpty()
+                    ? "\u5b98\u65b9\u672a\u8fd4\u56de\u8282\u70b9\u6570\u636e\uff0c\u4e0d\u5c55\u793a\u5047\u5217\u8868"
+                    : "\u5f53\u524d\u7b5b\u9009\u4e0b\u6ca1\u6709\u8282\u70b9", 12);
+            t.setPadding(dp(4), dp(8), dp(4), dp(4));
             nodeListV.addView(t, lp(0, 4));
         }
         finishRefresh();
+    }
+
+    /** 详细模式：逐个向官方 /nodeinfo 取真实状态/负载，失败就跳过，绝不填假值。 */
+    private void pullNodeInfos() {
+
+        if (System.currentTimeMillis() - lastNodeInfo < 60000) return;
+        lastNodeInfo = System.currentTimeMillis();
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final String t = token();
+                if (t.length() == 0) return;
+                java.util.ArrayList<String> names = new java.util.ArrayList<String>();
+                for (int i = 0; i < nodes.size() && names.size() < 12; i++)
+                    if ("CHM".equals(nodes.get(i).src) && nodes.get(i).name.length() > 0)
+                        names.add(nodes.get(i).name);
+                for (int i = 0; i < names.size(); i++) {
+                    final String nm = names.get(i);
+                    try {
+                        String url = Net.API + "nodeinfo?token="
+                                + java.net.URLEncoder.encode(t, "UTF-8")
+                                + "&node=" + java.net.URLEncoder.encode(nm, "UTF-8");
+                        String r = Net.request(url, t, null);
+                        org.json.JSONObject o = objOf(r);
+                        if (o == null) continue;
+                        org.json.JSONObject d = o.optJSONObject("data");
+                        if (d == null) d = o;
+                        org.json.JSONObject d2 = d.optJSONObject("data");
+                        if (d2 != null) d = d2;
+                        org.json.JSONObject nd = d.optJSONObject("node_details");
+                        if (nd != null) d = nd;
+                        final String st = officialState(pick(d, "state"));
+                        final String load = pick(d, "bandwidth_usage_percent", "cpu_usage");
+                        final String cpu = pick(d, "load1");
+                        final String bw = pick(d, "bandwidth_usage_percent");
+                        final String cores = pick(d, "num_cores");
+                        final String ver = pick(d, "version");
+                        final String ip = pick(d, "realIp", "ip");
+                        final String out = humanBytes(pick(d, "total_traffic_out"));
+                        final String up = pick(d, "uptime_seconds", "uptime");
+                        runOnUiThread(new Runnable() {
+                            @Override public void run() {
+                                for (int k = 0; k < nodes.size(); k++) {
+                                    NodeCard n = nodes.get(k);
+                                    if (!"CHM".equals(n.src) || !n.name.equals(nm)) continue;
+                                    if (st.length() > 0) n.state = st;
+                                    if (load.length() > 0) n.load = load;
+                                    n.cpu = cpu; n.bw = bw; n.cores = cores;
+                                    n.ver = ver; n.ip = ip; n.trafficOut = out; n.uptime = up;
+                                }
+                                renderNodeCards();
+                            }
+                        });
+                    } catch (Throwable ignored) {}
+                }
+                runOnUiThread(new Runnable() {
+                    @Override public void run() { finishRefresh(); }
+                });
+            }
+        }, "nodeinfo").start();
+
     }
 
     private View kv(String k, String v) {
@@ -595,6 +1065,18 @@ public class MainActivity extends Activity {
         renderUser();
     }
 
+    private View fieldCell(String key) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(0, dp(8), dp(8), 0);
+        c.addView(sub(key, 10), lp(0, 0));
+        TextView v = title(userFields.get(key), 12, true);
+        v.setSingleLine(true);
+        v.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        c.addView(v, lp(0, 2));
+        return c;
+    }
+
     private void renderUser() {
         if (userBoxV == null) return;
         userBoxV.removeAllViews();
@@ -627,28 +1109,29 @@ public class MainActivity extends Activity {
         head.addView(names, new LinearLayout.LayoutParams(0, WRAP, 1));
         card.addView(head, new LinearLayout.LayoutParams(MATCH, WRAP));
 
+        java.util.ArrayList<String> shorts = new java.util.ArrayList<String>();
+        java.util.ArrayList<String> longs = new java.util.ArrayList<String>();
         java.util.ArrayList<String> keys = new java.util.ArrayList<String>(userFields.keySet());
+        for (int q = 0; q < keys.size(); q++)
+            (shortVal(userFields.get(keys.get(q))) ? shorts : longs).add(keys.get(q));
         int i = 0;
-        while (i < keys.size()) {
-            boolean wide = wideKey(keys.get(i));
-            int cols = (!wide && i + 1 < keys.size() && !wideKey(keys.get(i + 1))) ? 2 : 1;
-            LinearLayout line = new LinearLayout(this);
-            line.setOrientation(LinearLayout.HORIZONTAL);
-            line.setPadding(0, dp(8), 0, 0);
-            for (int k = 0; k < cols; k++) {
-                String key = keys.get(i + k);
-                LinearLayout cell = new LinearLayout(this);
-                cell.setOrientation(LinearLayout.VERTICAL);
-                cell.addView(sub(key, 11), lp(0, 0));
-                TextView val = title(userFields.get(key), 13, true);
-                val.setSingleLine(true);
-                val.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                cell.addView(val, lp(0, 3));
-                line.addView(cell, new LinearLayout.LayoutParams(0, WRAP, 1));
+        while (i < shorts.size()) {
+            int n = Math.min(3, shorts.size() - i);
+            LinearLayout line = row(null);
+            if (n == 1 && !longs.isEmpty()) {
+                // 长值 + 短值 2 列（长值占 2 份宽）
+                line.addView(fieldCell(longs.remove(0)), new LinearLayout.LayoutParams(0, WRAP, 2));
+                line.addView(fieldCell(shorts.get(i)), new LinearLayout.LayoutParams(0, WRAP, 1));
+                i++;
+            } else {
+                for (int k = 0; k < n; k++)
+                    line.addView(fieldCell(shorts.get(i + k)), new LinearLayout.LayoutParams(0, WRAP, 1));
+                i += n;
             }
             card.addView(line, new LinearLayout.LayoutParams(MATCH, WRAP));
-            i += cols;
         }
+        for (int q = 0; q < longs.size(); q++)
+            card.addView(fieldCell(longs.get(q)), new LinearLayout.LayoutParams(MATCH, WRAP));
         userBoxV.addView(card, lp(0, 0));
         LinearLayout chmActions = new LinearLayout(this);
         chmActions.setOrientation(LinearLayout.HORIZONTAL);
@@ -875,9 +1358,12 @@ public class MainActivity extends Activity {
     private View pill(String s, View.OnClickListener l) {
         TextView t = new TextView(this);
         t.setText(s); t.setTextSize(13); t.setTextColor(0xFF7A4052);
-        t.setPadding(dp(20), dp(8), dp(20), dp(8));
+        t.setGravity(Gravity.CENTER);
+        t.setIncludeFontPadding(false);
+        t.setMinHeight(dp(38)); t.setHeight(dp(38));
+        t.setPadding(dp(22), dp(9), dp(22), dp(9));
         GradientDrawable g = new GradientDrawable();
-        g.setColor(0xFFF6E0E8); g.setCornerRadius(dp(16));
+        g.setColor(0xFFF6E0E8); g.setCornerRadius(dp(19));
         t.setBackground(g); t.setOnClickListener(l);
         return t;
     }
@@ -1069,6 +1555,16 @@ public class MainActivity extends Activity {
             .setNegativeButton("\u53d6\u6d88", null).show();
         try { dlg.getButton(DialogInterface.BUTTON_NEGATIVE).setTextColor(ACCENT); }
         catch (Throwable ignored) {}
+        loginDlg = dlg;
+        dlg.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(DialogInterface d) { loginDlg = null; }
+        });
+    }
+    /** 登录成功后（含 OAuth 浏览器回调）把「账号登录」自动关掉。 */
+    private void dismissLogin() {
+        try { if (loginDlg != null && loginDlg.isShowing()) loginDlg.dismiss(); }
+        catch (Throwable ignored) {}
+        loginDlg = null;
     }
     private void pasteTokenDialog() {
         final EditText e = new EditText(this);
@@ -1078,7 +1574,7 @@ public class MainActivity extends Activity {
                 @Override public void onClick(DialogInterface d, int w) {
                     String t = e.getText().toString().trim();
                     if (t.length() < 8) { toast("\u4ee4\u724c\u592a\u77ed"); return; }
-                    saveLogin(t); refreshInfo(); afterLogin(); toast("\u5df2\u4fdd\u5b58\u4ee4\u724c");
+                    saveLogin(t); dismissLogin(); refreshInfo(); afterLogin(); toast("\u5df2\u4fdd\u5b58\u4ee4\u724c");
                 }
             }).setNegativeButton("\u53d6\u6d88", null).show();
     }
@@ -1227,30 +1723,44 @@ public class MainActivity extends Activity {
             return "国内" + b + "m  |  国外" + (b * 4) + "m";
         } catch (Throwable t) { return s + " Mbps"; }
     }
-    /** /userinfo 的 regtime 是 ISO UTC，转成北京时间并截到分钟，避免长串撑爆卡片。 */
+    /** /userinfo 的 regtime 是 ISO UTC，转成北京时间并精确到毫秒。 */
     private static String regtimeShort(String s) {
         if (s.length() == 0) return "";
         try {
             String t = s.trim().replace('T', ' ');
+            String ms = "000";
             int dot = t.indexOf('.');
-            if (dot > 0) t = t.substring(0, dot);
+            if (dot > 0) {
+                ms = t.substring(dot + 1).replaceAll("[^0-9]", "");
+                if (ms.length() > 3) ms = ms.substring(0, 3);
+                while (ms.length() < 3) ms = ms + "0";
+                t = t.substring(0, dot);
+            }
             if (t.endsWith("Z")) t = t.substring(0, t.length() - 1).trim();
             java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault());
             f.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
             java.util.Date d = f.parse(t);
-            java.text.SimpleDateFormat o = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault());
+            java.text.SimpleDateFormat o = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault());
             o.setTimeZone(java.util.TimeZone.getTimeZone("GMT+08:00"));
-            return o.format(d);
+            return o.format(d) + "." + ms;
         } catch (Throwable e) {
-            String t = s.trim().replace('T', ' ');
-            int dot = t.indexOf('.');
-            if (dot > 0) t = t.substring(0, dot);
-            return t.replace("Z", "").trim();
+            String t = s.trim().replace('T', ' ').replace("Z", "").trim();
+            return t;
         }
     }
-    /** 长值独占一整行，避免两列挤压。 */
-    private static boolean wideKey(String k) {
-        return k.equals("注册时间") || k.equals("带宽限制") || k.equals("会员到期");
+    /** 官方 9999-09-09 表示永久会员，直接写「永久」不浪费一行长时间。 */
+    private static String expiry(String s) {
+        if (s.length() == 0) return "";
+        if (s.contains("9999")) return "\u6c38\u4e45";
+        if (s.contains("T") || s.endsWith("Z")) {
+            String q = regtimeShort(s);
+            return q.length() > 10 ? q.substring(0, 10) : q;
+        }
+        return s;
+    }
+    /** 按值长度分短/长：短值 3 列，长值下移独占或与短值 2 列。 */
+    private static boolean shortVal(String v) {
+        return v.length() <= 8;
     }
 
 
@@ -1264,6 +1774,7 @@ public class MainActivity extends Activity {
             c.src = "CHM"; c.id = t.id; c.name = t.name; c.type = t.type;
             c.official = officialState(t.online.length() > 0 ? t.online : t.nodestate);
             c.node = t.node; c.domain = t.domain; c.conn = t.conn;
+            c.raw = t.raw;
             // 官方 v2 /tunnel 里外网端口/连接域名叫 dorp，旧解析器没列这个键
             if (c.domain.length() == 0 && t.raw != null)
                 c.domain = t.raw.optString("dorp", "");
@@ -1296,11 +1807,16 @@ public class MainActivity extends Activity {
         putIf(f, "\u7528\u6237\u7ec4", pick(d, "usergroup", "group", "user_group"));
         putIf(f, "\u5b9e\u540d\u8ba4\u8bc1", realname(pick(d, "realname", "real_name")));
         putIf(f, "QQ", pick(d, "qq", "qqnum", "qq_number"));
-        putIf(f, "\u4f1a\u5458\u5230\u671f", pick(d, "term", "expire", "expiretime", "vip_expire"));
-        // 官方：tunnel = 已创建，tunnnelCount = 上限；缺已创建时用真实隧道列表长度兜底
-        String cur = pick(d, "tunnel", "tunnelstate", "tunnel_count", "tunnels");
-        String lim = pick(d, "tunnnelCount", "tunnelCount", "tunnel_limit", "max_tunnel");
+        putIf(f, "\u4f1a\u5458\u5230\u671f", expiry(pick(d, "term", "expire", "expiretime", "vip_expire")));
+        // 官方面板口径：tunnnelCount = 当前已创建，tunnel = 允许上限（免费 4）
+        String cur = pick(d, "tunnnelCount", "tunnelCount", "tunnel_count");
+        String lim = pick(d, "tunnel", "tunnel_limit", "max_tunnel");
         if (cur.length() == 0) cur = String.valueOf(chmCards().size());
+        try {
+            if (lim.length() > 0 && Integer.parseInt(cur) > Integer.parseInt(lim)) {
+                String x = cur; cur = lim; lim = x;
+            }
+        } catch (Throwable ignored) {}
         putIf(f, "\u96a7\u9053\u9650\u5236", lim.length() > 0 ? cur + " / " + lim : cur);
         putIf(f, "\u5e26\u5bbd\u9650\u5236", bandwidth(pick(d, "bandwidth")));
         putIf(f, "\u6ce8\u518c\u65f6\u95f4", regtimeShort(pick(d, "regtime", "reg_time", "createtime", "create_time")));
@@ -1326,19 +1842,27 @@ public class MainActivity extends Activity {
             n.src = "CHM";
             n.id = pick(o, "id", "nodeid", "node_id");
             n.name = pick(o, "name", "nodename", "node_name", "node");
-            n.state = officialState(pick(o, "state", "status", "online", "nodestate"));
-            n.tunnel = pick(o, "tunnel", "tunnels", "tunnelCount", "tunnel_count");
-            n.conn = pick(o, "conn", "connections", "connectnum", "connection");
-            String load = pick(o, "load", "cpu", "usage", "loadpercent");
-            if (load.length() > 0 && isNumber(load.replace("%", "").trim())) n.load = load.replace("%", "").trim();
-            n.proto = pick(o, "protocol", "protocols", "support");
-            n.uptime = pick(o, "uptime", "runtime", "run_time");
-            String in = humanBytes(pick(o, "today_in", "in", "upload", "input"));
-            String out = humanBytes(pick(o, "today_out", "out", "download", "output"));
-            if (in.length() > 0 || out.length() > 0)
-                n.traffic = (in.length() > 0 ? "\u5165 " + in : "")
-                        + (in.length() > 0 && out.length() > 0 ? "  /  " : "")
-                        + (out.length() > 0 ? "\u51fa " + out : "");
+            n.area = pick(o, "area");
+            n.group = pick(o, "nodegroup", "group");
+            n.china = pick(o, "china");
+            n.web = pick(o, "web");
+            n.udp = pick(o, "udp");
+            n.fangyu = pick(o, "fangyu");
+            n.notes = pick(o, "notes");
+            n.state = officialState(pick(o, "state", "status", "online"));
+            StringBuilder pr = new StringBuilder("TCP");
+            if (truthy(n.web)) pr.append(" / HTTP\u00b7HTTPS");
+            if (truthy(n.udp)) pr.append(" / UDP");
+            n.proto = pr.toString();
+            // 沿用上一次 /nodeinfo 已取到的真实详情，避免刷新后清空
+            for (int k = 0; k < nodes.size(); k++) {
+                NodeCard old = nodes.get(k);
+                if (!"CHM".equals(old.src) || !old.name.equals(n.name)) continue;
+                n.state = old.state.length() > 0 ? old.state : n.state;
+                n.load = old.load; n.cpu = old.cpu; n.bw = old.bw; n.cores = old.cores;
+                n.ver = old.ver; n.ip = old.ip; n.uptime = old.uptime; n.trafficOut = old.trafficOut;
+                break;
+            }
             if (n.name.length() > 0 || n.id.length() > 0) fresh.add(n);
         }
         if (!fresh.isEmpty()) {
@@ -1348,6 +1872,11 @@ public class MainActivity extends Activity {
             sp.edit().putString("node_raw", body).commit();
             runOnUiThread(new Runnable() { @Override public void run() { renderNodeCards(); } });
         }
+    }
+
+    private static boolean truthy(String s) {
+        String q = s.toLowerCase();
+        return q.equals("yes") || q.equals("true") || q.equals("1");
     }
 
 
@@ -1615,7 +2144,7 @@ public class MainActivity extends Activity {
                             getSharedPreferences("chmlfrp", MODE_PRIVATE).edit().putString("token", at).commit();
                             sp.edit().putString("token", at).putString("oauthRefresh", rt)
                                 .remove("oauthState").remove("oauthVerifier").commit();
-                            refreshInfo(); afterLogin();
+                            dismissLogin(); refreshInfo(); afterLogin();
                             toast("OAuth \u767b\u5f55\u6210\u529f\uff0c\u4e0b\u6b21\u6253\u5f00\u65e0\u9700\u518d\u6388\u6743");
                         }
                     });
