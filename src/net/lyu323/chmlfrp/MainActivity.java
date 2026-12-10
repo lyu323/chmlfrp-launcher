@@ -27,6 +27,20 @@ import java.util.List;
 public class MainActivity extends Activity
         implements RefUI.Actions, BizApi.UpdateUi {
 
+    /** v6.12：UI 重构时丢掉的状态同步，补回来。Service 在后台跑，
+     *  Activity 必须定时按真实进程重算，否则卡片永远停在「本机未启动」。 */
+    private android.content.BroadcastReceiver stateReceiver;
+    private final android.os.Handler liveHandler =
+            new android.os.Handler(android.os.Looper.getMainLooper());
+    private boolean liveSyncOn = false;
+    private final Runnable liveTick = new Runnable() {
+        public void run() {
+            if (!liveSyncOn) return;
+            refreshLiveState();
+            liveHandler.postDelayed(this, 2000);
+        }
+    };
+
     private RefUI ui;
     private final RefUI.Data data = new RefUI.Data();
     private SharedPreferences sp;
@@ -48,6 +62,65 @@ public class MainActivity extends Activity
         ui = new RefUI(this, data, this);
         setContentView(ui.root());
         bizBoot();
+        startLiveSync();
+    }
+
+    private void startLiveSync() {
+        if (liveSyncOn) return;
+        liveSyncOn = true;
+        // Service 启停广播（action 用字面量，三个工程都能编译；单包靠下面的轮询）
+        try {
+            stateReceiver = new android.content.BroadcastReceiver() {
+                @Override public void onReceive(android.content.Context c,
+                                               android.content.Intent i) {
+                    refreshLiveState();
+                }
+            };
+            android.content.IntentFilter f = new android.content.IntentFilter(
+                    "net.lyu323.unified.STATE");
+            if (android.os.Build.VERSION.SDK_INT >= 33)
+                registerReceiver(stateReceiver, f, android.content.Context.RECEIVER_EXPORTED);
+            else
+                registerReceiver(stateReceiver, f);
+        } catch (Throwable ignored) {}
+        liveHandler.postDelayed(liveTick, 2000);
+    }
+
+    private void stopLiveSync() {
+        liveSyncOn = false;
+        try { liveHandler.removeCallbacks(liveTick); } catch (Throwable ignored) {}
+        try { if (stateReceiver != null) unregisterReceiver(stateReceiver); }
+        catch (Throwable ignored) {}
+        stateReceiver = null;
+    }
+
+    /** 只重算本机进程状态：不联网、不读日志、不重建列表，状态变了才重画。 */
+    private void refreshLiveState() {
+        try {
+            boolean changed = false;
+            for (RefUI.Tunnel t : allTunnels) {
+                boolean now;
+                try { now = FrpService.want(this0()); } catch (Throwable ignored) { continue; }
+                if (now != t.running) { t.running = now; changed = true; }
+            }
+            // Service 判定为不可重连时写下的原因，弹一次就清掉
+            String err = sp.getString("lastStartError", "");
+            android.content.SharedPreferences alt =
+                    getSharedPreferences("cpolar", MODE_PRIVATE);
+            if (err.length() == 0) err = alt.getString("lastStartError", "");
+            if (err.length() > 0) {
+                sp.edit().remove("lastStartError").apply();
+                alt.edit().remove("lastStartError").apply();
+                toast("启动失败：" + err);
+                changed = true;
+            }
+            if (changed && ui != null) ui.refresh();
+        } catch (Throwable ignored) {}
+    }
+
+    @Override protected void onDestroy() {
+        stopLiveSync();
+        super.onDestroy();
     }
 
     @Override protected void onResume() {

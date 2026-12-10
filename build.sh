@@ -51,7 +51,7 @@ build_variant() {
     $BT/aapt2 link -o "base-$variant.apk" -I "$AJ" \
         --manifest AndroidManifest.xml \
         --min-sdk-version 23 --target-sdk-version 35 \
-        --version-code 44 --version-name 3.19.0 \
+        --version-code 45 --version-name 3.20.0 \
         --java gen res.zip
 
     WORK_ABS="$PWD/work-$variant.apk"
@@ -91,6 +91,6 @@ build_variant() {
 }
 
 
-build_variant all   libstage-all  "ChmlFrpLauncher-v3.19.0.apk"
+build_variant all   libstage-all  "ChmlFrpLauncher-v3.20.0.apk"
 
 echo "== 完成 =="
