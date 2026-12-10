@@ -30,6 +30,12 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.view.animation.Animation;
+import android.view.animation.RotateAnimation;
+import android.view.animation.LinearInterpolator;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
 
 /** 参考图建模：四页真实数据 + 悬浮胶囊 Dock。纯 Java 代码绘制，无 XML、无第三方库。 */
 public class MainActivity extends Activity {
@@ -53,6 +59,8 @@ public class MainActivity extends Activity {
     private boolean alive = true;
 
     private FrameLayout rootView, pageHost;
+    private View refreshFabV, refreshIconV, refreshSpinV;
+    private boolean refreshing = false;
     private final View[] pages = new View[5];
     private final View[] tabs = new View[5];
     private int sel = 0;
@@ -141,6 +149,24 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams dpp = new FrameLayout.LayoutParams(MATCH, dp(66), Gravity.BOTTOM);
         dpp.leftMargin = dp(12); dpp.rightMargin = dp(12); dpp.bottomMargin = dp(14);
         rootView.addView(dock, dpp);
+
+        // 固定悬浮刷新钮：位于 Dock 上方，不随内容滚动；点击变转圈，刷新完恢复
+        FrameLayout fab = new FrameLayout(this);
+        GradientDrawable fg = new GradientDrawable();
+        fg.setColor(0xF4FFFFFF); fg.setCornerRadius(dp(22)); fg.setStroke(1, LINE);
+        fab.setBackground(fg); fab.setElevation(dp(5));
+        refreshIconV = new RefreshIcon(this);
+        refreshSpinV = new SpinnerIcon(this);
+        refreshSpinV.setVisibility(View.GONE);
+        fab.addView(refreshIconV, new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
+        fab.addView(refreshSpinV, new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
+        fab.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { doRefresh(); }
+        });
+        refreshFabV = fab;
+        FrameLayout.LayoutParams fpp = new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.BOTTOM | Gravity.RIGHT);
+        fpp.rightMargin = dp(18); fpp.bottomMargin = dp(92);
+        rootView.addView(refreshFabV, fpp);
         setContentView(rootView);
         setSel(0);
 
@@ -151,7 +177,7 @@ public class MainActivity extends Activity {
         tg.setColor(DARK); tg.setCornerRadius(dp(14));
         darkToastV.setBackground(tg); darkToastV.setVisibility(View.GONE);
         FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM);
-        tp.leftMargin = dp(16); tp.rightMargin = dp(16); tp.bottomMargin = dp(104);
+        tp.leftMargin = dp(16); tp.rightMargin = dp(16); tp.bottomMargin = dp(148);
         rootView.addView(darkToastV, tp);
 
         if (Build.VERSION.SDK_INT >= 23) {
@@ -164,12 +190,62 @@ public class MainActivity extends Activity {
                     p.bottomMargin = dp(14) + nav;
                     rootView.getChildAt(1).setLayoutParams(p);
                     FrameLayout.LayoutParams q = (FrameLayout.LayoutParams) darkToastV.getLayoutParams();
-                    q.bottomMargin = dp(104) + nav;
+                    q.bottomMargin = dp(148) + nav;
                     darkToastV.setLayoutParams(q);
+                    FrameLayout.LayoutParams r = (FrameLayout.LayoutParams) refreshFabV.getLayoutParams();
+                    r.bottomMargin = dp(92) + nav;
+                    refreshFabV.setLayoutParams(r);
                     return ins;
                 }
             });
         }
+    }
+
+    private void setSel(int i) {
+        if (refreshFabV != null) refreshFabV.setVisibility(i == 4 ? View.GONE : View.VISIBLE);
+                for (int k = 0; k < 5; k++) {
+            View v = tabs[k]; if (v == null) continue;
+            GradientDrawable g = new GradientDrawable();
+            g.setColor(k == i ? 0xFFF8DCE5 : 0x00000000);
+            g.setCornerRadius(dp(20));
+            v.setBackground(g);
+            Object tag = v.getTag();
+            if (tag instanceof TextView) ((TextView) tag).setTextColor(k == i ? ACCENT : MUTED);
+            View ic = ((LinearLayout) v).getChildAt(0);
+            if (ic instanceof TabIcon) ((TabIcon) ic).setActive(k == i);
+        }
+    
+    }
+
+    private void doRefresh() {
+        if (refreshing) return;
+        setRefreshing(true);
+        try {
+            if (sel == 2) { renderLog(); h.postDelayed(stopRefresh, 420); }
+            else { pullRemote(true); h.postDelayed(stopRefresh, 2200); }
+        } catch (Throwable t) { setRefreshing(false); }
+    }
+    private final Runnable stopRefresh = new Runnable() {
+        @Override public void run() { setRefreshing(false); }
+    };
+    private void setRefreshing(boolean on) {
+        if (refreshFabV == null) return;
+        refreshing = on;
+        refreshIconV.setVisibility(on ? View.GONE : View.VISIBLE);
+        refreshSpinV.setVisibility(on ? View.VISIBLE : View.GONE);
+        refreshSpinV.clearAnimation();
+        if (on) {
+            RotateAnimation ra = new RotateAnimation(0f, 360f, Animation.RELATIVE_TO_SELF, 0.5f,
+                    Animation.RELATIVE_TO_SELF, 0.5f);
+            ra.setDuration(780); ra.setRepeatCount(Animation.INFINITE);
+            ra.setInterpolator(new LinearInterpolator());
+            refreshSpinV.startAnimation(ra);
+        }
+        refreshFabV.setAlpha(on ? 0.92f : 1f);
+    }
+    /** 任一页真实渲染完成就提前收起转圈，不等兜底计时。 */
+    private void finishRefresh() {
+        if (refreshing) { h.removeCallbacks(stopRefresh); h.post(stopRefresh); }
     }
 
     private void showPage(int i, boolean anim) {
@@ -226,9 +302,6 @@ public class MainActivity extends Activity {
         tunnelListV = new LinearLayout(this);
         tunnelListV.setOrientation(LinearLayout.VERTICAL);
         box.addView(tunnelListV, lp(0, 12));
-        box.addView(btn("\u5237\u65b0\u96a7\u9053\u5217\u8868", false, new View.OnClickListener() {
-            @Override public void onClick(View v) { pullRemote(true); }
-        }), lp(0, 10));
         renderTunnelCards();
     }
 
@@ -249,56 +322,82 @@ public class MainActivity extends Activity {
             t.setPadding(dp(4), dp(10), dp(4), dp(6));
             tunnelListV.addView(t, lp(0, 4));
         }
+        finishRefresh();
     }
 
     private View tunnelCard(final Card c) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(14), dp(13), dp(14), dp(12));
+        card.setPadding(dp(15), dp(14), dp(15), dp(13));
         GradientDrawable g = new GradientDrawable();
         g.setColor(c.running ? 0xFFFCF4F7 : CARD);
-        g.setCornerRadius(dp(15));
-        g.setStroke(1, c.running ? 0xFFF1D8E1 : LINE);
+        g.setCornerRadius(dp(16)); g.setStroke(1, c.running ? 0xFFF1D8E1 : LINE);
         card.setBackground(g);
 
-        // 头部：圆形地球标 + 隧道名（主）/ #ID · 类型（副）/ 来源标签
+        // 头部：圆形图标 + 「#ID 名称」+「类型 · 官方状态 · 本机状态」+ 来源标签
         LinearLayout head = row(null);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(new GlobeIcon(this), new LinearLayout.LayoutParams(dp(32), dp(32)));
+        String ty = c.type.toLowerCase();
+        View icon = (ty.contains("tcp") || ty.contains("udp")) ? new NodeIcon(this) : new GlobeIcon(this);
+        head.addView(icon, new LinearLayout.LayoutParams(dp(38), dp(38)));
         LinearLayout names = new LinearLayout(this);
         names.setOrientation(LinearLayout.VERTICAL);
-        names.setPadding(dp(10), 0, 0, 0);
-        TextView nm = title(c.name.length() > 0 ? c.name : c.title(), 16, true);
-        nm.setSingleLine(true);
-        nm.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        names.setPadding(dp(11), 0, 0, 0);
+        TextView nm = new TextView(this);
+        SpannableStringBuilder sb = new SpannableStringBuilder(c.title());
+        if (c.id.length() > 0)
+            sb.setSpan(new ForegroundColorSpan(0xFF9B4A63), 0, ("#" + c.id).length(),
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        nm.setText(sb); nm.setTextSize(16); nm.setTextColor(TEXT);
+        nm.setTypeface(Typeface.DEFAULT_BOLD);
+        nm.setSingleLine(true); nm.setEllipsize(android.text.TextUtils.TruncateAt.END);
         names.addView(nm, new LinearLayout.LayoutParams(MATCH, WRAP));
-        StringBuilder meta = new StringBuilder();
-        if (c.id.length() > 0) meta.append("#").append(c.id);
-        if (c.type.length() > 0) meta.append(meta.length() > 0 ? "  \u00b7  " : "").append(c.type.toUpperCase());
-        names.addView(sub(meta.length() > 0 ? meta.toString() : "\u96a7\u9053", 11), lp(0, 2));
+        StringBuilder st = new StringBuilder();
+        if (c.type.length() > 0) st.append(c.type.toUpperCase());
+        String off = c.official.length() > 0 ? c.official : "\u72b6\u6001\u672a\u77e5";
+        st.append(st.length() > 0 ? "  \u00b7  " : "").append(off);
+        if (c.local.length() > 0) st.append("  \u00b7  ").append(c.local);
+        names.addView(sub(st.toString(), 12), lp(0, 3));
         head.addView(names, new LinearLayout.LayoutParams(0, WRAP, 1));
 
         card.addView(head, new LinearLayout.LayoutParams(MATCH, WRAP));
+        card.addView(hair(12));
 
-        // 状态行：官方状态与本机状态分开着色，不再一长串「·」
-        card.addView(statusLine(c), lp(0, 9));
-        card.addView(hair(9));
+        // 节点：参考图里是一句「节点：xxx」
+        if (c.node.length() > 0)
+            card.addView(title("\u8282\u70b9\uff1a" + c.node, 14, false), lp(0, 10));
 
-        if (c.node.length() > 0) card.addView(kvLine("\u8282\u70b9", c.node, null), lp(0, 7));
-        if (c.extra.length() > 0) {
-            String local = c.extra.split("  \u00b7")[0].trim();
-            card.addView(kvLine("\u672c\u5730", local, null), lp(0, 4));
+        // 连接行：HTTP 给可点域名；端口型给「远程端口：x（本地 y）」；CPO 只给本地
+        String local = c.extra.length() > 0 ? c.extra.split("  \u00b7")[0].trim() : "";
+        String dom = c.domain;
+        boolean portLike = dom.length() > 0;
+        for (int i = 0; i < dom.length(); i++) {
+            if (!Character.isDigit(dom.charAt(i))) { portLike = false; break; }
         }
-        if (c.domain.length() > 0) {
-            card.addView(kvLine("\u8fde\u63a5", c.domain, new View.OnClickListener() {
+        boolean httpLike = ty.contains("http");
+        if (dom.length() > 0 && httpLike && !portLike) {
+            TextView d = title("\u2197  " + dom, 14, false);
+            d.setTextColor(ACCENT);
+            d.setSingleLine(true); d.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            d.setPaintFlags(d.getPaintFlags() | android.graphics.Paint.UNDERLINE_TEXT_FLAG);
+            d.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { openUrl(c.domain); }
-            }), lp(0, 4));
+            });
+            card.addView(d, lp(0, 8));
+        } else if (portLike) {
+            card.addView(title("\u8fdc\u7aef\u7aef\u53e3\uff1a" + dom
+                    + (local.length() > 0 ? "\uff08\u672c\u5730 " + local + "\uff09" : ""), 13, false), lp(0, 8));
+        } else if (dom.length() > 0) {
+            card.addView(title("\u8fde\u63a5\uff1a" + dom
+                    + (local.length() > 0 ? "  \u00b7  \u672c\u5730 " + local : ""), 13, false), lp(0, 8));
+        } else if (local.length() > 0) {
+            card.addView(title("\u672c\u5730 " + local, 13, false), lp(0, 8));
         }
 
         LinearLayout ops = row(null);
         ops.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(WRAP, WRAP);
-        bp.topMargin = dp(12);
+        bp.topMargin = dp(14);
         ops.addView(pill(c.running ? "\u25a0  \u505c\u6b62" : "\u25b6  \u542f\u52a8",
                 new View.OnClickListener() {
                     @Override public void onClick(View v) {
@@ -306,11 +405,8 @@ public class MainActivity extends Activity {
                     }
                 }), bp);
         ops.addView(new LinearLayout(this), new LinearLayout.LayoutParams(0, 1, 1));
-        TextView more = title("\u22ee", 18, false);
-        more.setPadding(dp(10), dp(5), dp(10), dp(5));
-        GradientDrawable mg = new GradientDrawable();
-        mg.setColor(0xFFF7ECF0); mg.setCornerRadius(dp(12));
-        more.setBackground(mg);
+        TextView more = title("\u22ee", 20, false);
+        more.setPadding(dp(12), dp(6), dp(4), dp(6));
         more.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { tunnelMenu(c); }
         });
@@ -319,57 +415,23 @@ public class MainActivity extends Activity {
         return card;
     }
 
-    /** 小圆点：状态用一个点表达，比一长串分隔符干净。 */
-    private View dot(int color) {
-        View v = new View(this);
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(color); g.setCornerRadius(dp(4));
-        v.setBackground(g);
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(6), dp(6));
-        p.rightMargin = dp(6); p.gravity = Gravity.CENTER_VERTICAL;
-        v.setLayoutParams(p);
-        return v;
-    }
-
-    private View statusLine(Card c) {
-        LinearLayout r = new LinearLayout(this);
-        r.setOrientation(LinearLayout.HORIZONTAL);
-        r.setGravity(Gravity.CENTER_VERTICAL);
-        String off = c.official.length() > 0 ? c.official : "\u72b6\u6001\u672a\u77e5";
-        boolean online = off.contains("\u5728\u7ebf");
-        r.addView(dot(online ? 0xFF6FB58C : 0xFFC9A3AE));
-        TextView a = sub(off, 13);
-        a.setTextColor(online ? 0xFF4E8F6D : MUTED);
-        r.addView(a, new LinearLayout.LayoutParams(WRAP, WRAP));
-        if (c.local.length() > 0) {
-            TextView sep = sub("   \u00b7   ", 12);
-            r.addView(sep, new LinearLayout.LayoutParams(WRAP, WRAP));
-            boolean run = c.local.contains("\u8fd0\u884c\u4e2d");
-            r.addView(dot(run ? ACCENT : 0xFFD8C4CC));
-            TextView b = sub(c.local, 13);
-            b.setTextColor(run ? ACCENT : MUTED);
-            r.addView(b, new LinearLayout.LayoutParams(WRAP, WRAP));
+    /** TCP/UDP 用节点树图标，对齐参考图第二张卡。 */
+    private static final class NodeIcon extends View {
+        private final Paint f = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint l = new Paint(Paint.ANTI_ALIAS_FLAG);
+        NodeIcon(Context c) {
+            super(c);
+            f.setStyle(Paint.Style.FILL); f.setColor(0xFFF1DDE4);
+            l.setStyle(Paint.Style.STROKE); l.setStrokeWidth(1.6f); l.setColor(0xFFB8657C);
         }
-        return r;
-    }
-
-    /** 左标签固定宽度、右值可点，替代原来挤成一坨的裸文本。 */
-    private View kvLine(String key, String val, View.OnClickListener click) {
-        LinearLayout r = new LinearLayout(this);
-        r.setOrientation(LinearLayout.HORIZONTAL);
-        r.setGravity(Gravity.CENTER_VERTICAL);
-        TextView k = sub(key, 11);
-        r.addView(k, new LinearLayout.LayoutParams(dp(34), WRAP));
-        TextView v = title(val, 13, false);
-        v.setSingleLine(true);
-        v.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        if (click != null) {
-            v.setTextColor(ACCENT);
-            v.setPaintFlags(v.getPaintFlags() | android.graphics.Paint.UNDERLINE_TEXT_FLAG);
-            v.setOnClickListener(click);
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight(), q = Math.min(w, h) * 0.085f;
+            c.drawCircle(w / 2f, h * 0.27f, q, f);
+            c.drawCircle(w * 0.26f, h * 0.72f, q, f);
+            c.drawCircle(w * 0.74f, h * 0.72f, q, f);
+            c.drawLine(w / 2f, h * 0.27f, w * 0.26f, h * 0.72f, l);
+            c.drawLine(w / 2f, h * 0.27f, w * 0.74f, h * 0.72f, l);
         }
-        r.addView(v, new LinearLayout.LayoutParams(0, WRAP, 1));
-        return r;
     }
 
     private void tunnelMenu(final Card c) {
@@ -425,19 +487,16 @@ public class MainActivity extends Activity {
 
     // ================================================================ ② 节点页（图5）
     private void fillNodePage(LinearLayout box) {
-        box.addView(title("\u8282\u70b9\u76d1\u63a7", 25, true), lp(0, 0));
-        box.addView(hair(16));
-        nodeCountV = title("\u8282\u70b9\u5217\u8868 (0)", 16, true);
+        box.addView(title("\u8282\u70b9\u76d1\u63a7", 22, true), lp(0, 0));
+        box.addView(hair(12));
+        nodeCountV = title("\u8282\u70b9\u5217\u8868 (0)", 14, true);
         nodeCountV.setTextColor(ACCENT);
-        box.addView(nodeCountV, lp(0, 20));
-        cfgV = sub("", 13); box.addView(cfgV, lp(0, 6));
-        stateV = sub("", 13); box.addView(stateV, lp(0, 4));
+        box.addView(nodeCountV, lp(0, 12));
+        cfgV = sub("", 12); box.addView(cfgV, lp(0, 5));
+        stateV = sub("", 12); box.addView(stateV, lp(0, 3));
         nodeListV = new LinearLayout(this);
         nodeListV.setOrientation(LinearLayout.VERTICAL);
-        box.addView(nodeListV, lp(0, 14));
-        box.addView(btn("\u5237\u65b0\u8282\u70b9\u4e0e\u72b6\u6001", false, new View.OnClickListener() {
-            @Override public void onClick(View v) { pullRemote(true); }
-        }), lp(0, 12));
+        box.addView(nodeListV, lp(0, 10));
         renderNodeCards();
     }
 
@@ -449,20 +508,20 @@ public class MainActivity extends Activity {
             NodeCard n = nodes.get(i);
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
-            card.setPadding(dp(16), dp(16), dp(16), dp(16));
+            card.setPadding(dp(13), dp(11), dp(13), dp(11));
             GradientDrawable g = new GradientDrawable();
-            g.setColor(CARD); g.setCornerRadius(dp(20)); g.setStroke(1, LINE);
+            g.setColor(CARD); g.setCornerRadius(dp(14)); g.setStroke(1, LINE);
             card.setBackground(g);
 
             LinearLayout head = row(null);
             head.setGravity(Gravity.CENTER_VERTICAL);
             String h = (n.id.length() > 0 ? "#" + n.id + "  " : "") + (n.name.length() > 0 ? n.name : "\u8282\u70b9");
-            TextView ht = title(h, 19, true);
+            TextView ht = title(h, 16, true);
             ht.setTextColor(ACCENT);
             LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(0, WRAP, 1);
             head.addView(ht, hp);
             if (n.state.length() > 0) {
-                TextView st = title(n.state, 15, false);
+                TextView st = title(n.state, 13, false);
                 st.setTextColor(n.state.contains("\u79bb\u7ebf") ? 0xFFCC5566 : 0xFF5B9E76);
                 head.addView(st, new LinearLayout.LayoutParams(WRAP, WRAP));
             }
@@ -477,25 +536,26 @@ public class MainActivity extends Activity {
             if (n.tunnel.length() > 0) m.append("\u96a7\u9053 ").append(n.tunnel);
             if (n.conn.length() > 0) m.append(m.length() > 0 ? " \u00b7 " : "").append("\u8fde\u63a5 ").append(n.conn);
             if (n.load.length() > 0) m.append(m.length() > 0 ? " \u00b7 " : "").append(n.load).append(" \u8d1f\u8f7d");
-            if (m.length() > 0) card.addView(sub(m.toString(), 13), lp(0, 12));
+            if (m.length() > 0) card.addView(sub(m.toString(), 11), lp(0, 8));
             if (n.load.length() > 0 && isNumber(n.load.replace("%", "").trim()))
                 card.addView(loadBar(Integer.parseInt(n.load.replace("%", "").trim())), lp(0, 10));
-            card.addView(hair(10));
+            card.addView(hair(8));
             if (n.proto.length() > 0) card.addView(kv("\u652f\u6301\u534f\u8bae", n.proto));
             if (n.uptime.length() > 0) card.addView(kv("\u8fd0\u884c\u65f6\u957f", n.uptime));
             if (n.traffic.length() > 0) card.addView(kv("\u4eca\u65e5\u6d41\u91cf", n.traffic));
-            nodeListV.addView(card, lp(0, i == 0 ? 0 : 12));
+            nodeListV.addView(card, lp(0, i == 0 ? 0 : 8));
         }
         if (nodes.isEmpty()) {
             TextView t = sub("\u5b98\u65b9\u672a\u8fd4\u56de\u8282\u70b9\u6570\u636e\uff0c\u4e0d\u5c55\u793a\u5047\u5217\u8868", 13);
             t.setPadding(dp(4), dp(10), dp(4), dp(6));
             nodeListV.addView(t, lp(0, 4));
         }
+        finishRefresh();
     }
 
     private View kv(String k, String v) {
         LinearLayout r = row(null);
-        r.setPadding(0, dp(6), 0, 0);
+        r.setPadding(0, dp(4), 0, 0);
         r.addView(sub(k, 14), new LinearLayout.LayoutParams(0, WRAP, 1));
         TextView x = title(v, 14, false);
         r.addView(x, new LinearLayout.LayoutParams(0, WRAP, 1));
@@ -529,14 +589,9 @@ public class MainActivity extends Activity {
         userBoxV = new LinearLayout(this);
         userBoxV.setOrientation(LinearLayout.VERTICAL);
         box.addView(userBoxV, lp(0, 14));
-        LinearLayout r = row(box);
-        r.addView(btn("\u5237\u65b0\u8d26\u53f7\u8d44\u6599", false, new View.OnClickListener() {
-            @Override public void onClick(View v) { pullRemote(true); }
-        }), lpw());
-        r.addView(btn("\u9000\u51fa\u767b\u5f55", false, new View.OnClickListener() {
+        box.addView(btn("\u9000\u51fa\u767b\u5f55", false, new View.OnClickListener() {
             @Override public void onClick(View v) { logout(); }
-        }), lpw());
-        accV = sub("", 12); box.addView(accV, lp(0, 8));
+        }), lp(0, 10));
         renderUser();
     }
 
@@ -546,9 +601,9 @@ public class MainActivity extends Activity {
         if (true) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(15), dp(14), dp(15), dp(14));
+        card.setPadding(dp(13), dp(12), dp(13), dp(12));
         GradientDrawable g = new GradientDrawable();
-        g.setColor(PINKBG); g.setCornerRadius(dp(16)); g.setStroke(1, 0xFFF2CBD7);
+        g.setColor(PINKBG); g.setCornerRadius(dp(14)); g.setStroke(1, 0xFFF2CBD7);
         card.setBackground(g);
 
         LinearLayout head = row(null);
@@ -556,16 +611,16 @@ public class MainActivity extends Activity {
         if (userTitle.length() > 0) {
             TextView av = new TextView(this);
             av.setText(userTitle.substring(0, 1).toUpperCase());
-            av.setTextSize(20); av.setTextColor(0xFFFFFFFF); av.setGravity(Gravity.CENTER);
+            av.setTextSize(18); av.setTextColor(0xFFFFFFFF); av.setGravity(Gravity.CENTER);
             GradientDrawable ag = new GradientDrawable();
             ag.setColor(ACCENT); ag.setCornerRadius(dp(30));
             av.setBackground(ag);
-            head.addView(av, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            head.addView(av, new LinearLayout.LayoutParams(dp(42), dp(42)));
         }
         LinearLayout names = new LinearLayout(this);
         names.setOrientation(LinearLayout.VERTICAL);
         names.setPadding(dp(14), 0, 0, 0);
-        if (userTitle.length() > 0) names.addView(title(userTitle, 20, true), lp(0, 0));
+        if (userTitle.length() > 0) names.addView(title(userTitle, 18, true), lp(0, 0));
         if (userMail.length() > 0) names.addView(sub(userMail, 13), lp(0, 4));
         if (userTitle.length() == 0 && userMail.length() == 0)
             names.addView(sub("\u672a\u767b\u5f55\u6216\u5b98\u65b9\u672a\u8fd4\u56de\u8d26\u53f7\u8d44\u6599", 14), lp(0, 0));
@@ -573,19 +628,26 @@ public class MainActivity extends Activity {
         card.addView(head, new LinearLayout.LayoutParams(MATCH, WRAP));
 
         java.util.ArrayList<String> keys = new java.util.ArrayList<String>(userFields.keySet());
-        for (int i = 0; i < keys.size(); i += 2) {
+        int i = 0;
+        while (i < keys.size()) {
+            boolean wide = wideKey(keys.get(i));
+            int cols = (!wide && i + 1 < keys.size() && !wideKey(keys.get(i + 1))) ? 2 : 1;
             LinearLayout line = new LinearLayout(this);
             line.setOrientation(LinearLayout.HORIZONTAL);
-            line.setPadding(0, dp(13), 0, 0);
-            for (int k = 0; k < 2 && i + k < keys.size(); k++) {
+            line.setPadding(0, dp(8), 0, 0);
+            for (int k = 0; k < cols; k++) {
                 String key = keys.get(i + k);
                 LinearLayout cell = new LinearLayout(this);
                 cell.setOrientation(LinearLayout.VERTICAL);
-                cell.addView(sub(key, 13), lp(0, 0));
-                cell.addView(title(userFields.get(key), 15, true), lp(0, 4));
+                cell.addView(sub(key, 11), lp(0, 0));
+                TextView val = title(userFields.get(key), 13, true);
+                val.setSingleLine(true);
+                val.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                cell.addView(val, lp(0, 3));
                 line.addView(cell, new LinearLayout.LayoutParams(0, WRAP, 1));
             }
             card.addView(line, new LinearLayout.LayoutParams(MATCH, WRAP));
+            i += cols;
         }
         userBoxV.addView(card, lp(0, 0));
         LinearLayout chmActions = new LinearLayout(this);
@@ -605,6 +667,7 @@ public class MainActivity extends Activity {
 
         }
 
+        finishRefresh();
     }
 
     // ================================================================ ④ 日志页（图7 + 图8）
@@ -615,9 +678,6 @@ public class MainActivity extends Activity {
         eventListV.setOrientation(LinearLayout.VERTICAL);
         box.addView(eventListV, lp(0, 12));
         LinearLayout r = row(box);
-        r.addView(btn("\u5237\u65b0", false, new View.OnClickListener() {
-            @Override public void onClick(View v) { renderLog(); }
-        }), lpw());
         r.addView(btn("\u590d\u5236\u5168\u90e8", false, new View.OnClickListener() {
             @Override public void onClick(View v) { copy(readLogText()); toast("\u5df2\u590d\u5236\u65e5\u5fd7"); }
         }), lpw());
@@ -698,39 +758,41 @@ public class MainActivity extends Activity {
         eventListV.removeAllViews();
         java.util.List<String> lines = logLines();
         if (lines.isEmpty()) {
-            eventListV.addView(sub("\u6682\u65e0\u8fd0\u884c\u65e5\u5fd7\uff0c\u542f\u52a8\u4e00\u6b21\u96a7\u9053\u540e\u4f1a\u5728\u8fd9\u91cc\u8bb0\u5f55", 12), lp(0, 4));
+            eventListV.addView(sub("\u6682\u65e0\u8fd0\u884c\u65e5\u5fd7\uff0c\u542f\u52a8\u4e00\u6b21\u96a7\u9053\u540e\u4f1a\u5728\u8fd9\u91cc\u8bb0\u5f55", 11), lp(0, 4));
+            finishRefresh();
             return;
         }
-        int first = Math.max(0, lines.size() - 8);
+        int first = Math.max(0, lines.size() - 10);
         for (int i = lines.size() - 1; i >= first; i--) {
             LogLine l = parseLine(lines.get(i));
             LinearLayout c = new LinearLayout(this);
             c.setOrientation(LinearLayout.VERTICAL);
-            c.setPadding(dp(13), dp(10), dp(13), dp(10));
+            c.setPadding(dp(11), dp(8), dp(11), dp(8));
             GradientDrawable g = new GradientDrawable();
-            g.setColor(CARD); g.setCornerRadius(dp(13)); g.setStroke(1, LINE);
+            g.setColor(CARD); g.setCornerRadius(dp(12)); g.setStroke(1, LINE);
             c.setBackground(g);
 
             LinearLayout head = row(null);
             head.setGravity(Gravity.CENTER_VERTICAL);
-            TextView tv = title(l.tag, 12, true);
+            TextView tv = title(l.tag, 11, true);
             tv.setSingleLine(true);
             tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
             head.addView(tv, new LinearLayout.LayoutParams(0, WRAP, 1));
-            head.addView(sub(l.time, 10), new LinearLayout.LayoutParams(WRAP, WRAP));
+            head.addView(sub(l.time, 9), new LinearLayout.LayoutParams(WRAP, WRAP));
             TextView chipV = chip(l.level);
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(WRAP, WRAP);
             cp.leftMargin = dp(7); head.addView(chipV, cp);
             c.addView(head, new LinearLayout.LayoutParams(MATCH, WRAP));
 
-            TextView body = title(l.msg, 12, false);
+            TextView body = title(l.msg, 11, false);
             body.setMaxLines(2);
             body.setEllipsize(android.text.TextUtils.TruncateAt.END);
             body.setLineSpacing(dp(2), 1f);
             body.setTextColor(TEXT);
-            c.addView(body, lp(0, 6));
-            eventListV.addView(c, lp(0, 8));
+            c.addView(body, lp(0, 5));
+            eventListV.addView(c, lp(0, 6));
         }
+        finishRefresh();
     }
     private String timeOf(String s) {
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d{1,2}:\\d{2}(?::\\d{2})?)").matcher(s);
@@ -852,6 +914,38 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) {}
     }
 
+    /** 静态刷新箭头。 */
+    private static final class RefreshIcon extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        RefreshIcon(Context c) {
+            super(c); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2.2f);
+            p.setColor(0xFFB8657C); p.setStrokeCap(Paint.Cap.ROUND);
+        }
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight(), cx = w / 2f, cy = h / 2f, r = Math.min(w, h) / 2f - 3;
+            android.graphics.RectF o = new android.graphics.RectF(cx - r, cy - r, cx + r, cy + r);
+            c.drawArc(o, -35, 285, false, p);
+            double a = Math.toRadians(250);
+            float ex = (float) (cx + r * Math.cos(a)), ey = (float) (cy + r * Math.sin(a));
+            Path t = new Path();
+            t.moveTo(ex - 4, ey - 5); t.lineTo(ex + 4, ey - 1); t.lineTo(ex - 2, ey + 5);
+            c.drawPath(t, p);
+        }
+    }
+    /** 转圈圈：一段圆弧，靠 RotateAnimation 无限旋转。 */
+    private static final class SpinnerIcon extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        SpinnerIcon(Context c) {
+            super(c); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2.6f);
+            p.setColor(0xFFB8657C); p.setStrokeCap(Paint.Cap.ROUND);
+        }
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight(), cx = w / 2f, cy = h / 2f, r = Math.min(w, h) / 2f - 3;
+            android.graphics.RectF o = new android.graphics.RectF(cx - r, cy - r, cx + r, cy + r);
+            c.drawArc(o, -90, 250, false, p);
+        }
+    }
+
     /** 圆形地球线性图标：淡粉底 + 细线经纬，不用 emoji、不用图片资源。 */
     private static final class GlobeIcon extends View {
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -890,19 +984,6 @@ public class MainActivity extends Activity {
             @Override public void onClick(View x) { if (idx != sel) showPage(idx, true); }
         });
         return v;
-    }
-    private void setSel(int i) {
-        for (int k = 0; k < 5; k++) {
-            View v = tabs[k]; if (v == null) continue;
-            GradientDrawable g = new GradientDrawable();
-            g.setColor(k == i ? 0xFFF8DCE5 : 0x00000000);
-            g.setCornerRadius(dp(20));
-            v.setBackground(g);
-            Object tag = v.getTag();
-            if (tag instanceof TextView) ((TextView) tag).setTextColor(k == i ? ACCENT : MUTED);
-            View ic = ((LinearLayout) v).getChildAt(0);
-            if (ic instanceof TabIcon) ((TabIcon) ic).setActive(k == i);
-        }
     }
     private static final class TabIcon extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1138,9 +1219,38 @@ public class MainActivity extends Activity {
         if (l.equals("1") || l.equals("true") || l.contains("\u5df2")) return "\u5df2\u5b9e\u540d";
         return "";
     }
+    /** 官方 bandwidth 是系数：国内 ×1 Mbps、非大陆 ×4 Mbps。 */
     private static String bandwidth(String s) {
         if (s.length() == 0) return "";
-        try { return s + " Mbps"; } catch (Throwable t) { return ""; }
+        try {
+            int b = Integer.parseInt(s.trim());
+            return "国内" + b + "m  |  国外" + (b * 4) + "m";
+        } catch (Throwable t) { return s + " Mbps"; }
+    }
+    /** /userinfo 的 regtime 是 ISO UTC，转成北京时间并截到分钟，避免长串撑爆卡片。 */
+    private static String regtimeShort(String s) {
+        if (s.length() == 0) return "";
+        try {
+            String t = s.trim().replace('T', ' ');
+            int dot = t.indexOf('.');
+            if (dot > 0) t = t.substring(0, dot);
+            if (t.endsWith("Z")) t = t.substring(0, t.length() - 1).trim();
+            java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault());
+            f.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+            java.util.Date d = f.parse(t);
+            java.text.SimpleDateFormat o = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault());
+            o.setTimeZone(java.util.TimeZone.getTimeZone("GMT+08:00"));
+            return o.format(d);
+        } catch (Throwable e) {
+            String t = s.trim().replace('T', ' ');
+            int dot = t.indexOf('.');
+            if (dot > 0) t = t.substring(0, dot);
+            return t.replace("Z", "").trim();
+        }
+    }
+    /** 长值独占一整行，避免两列挤压。 */
+    private static boolean wideKey(String k) {
+        return k.equals("注册时间") || k.equals("带宽限制") || k.equals("会员到期");
     }
 
 
@@ -1183,12 +1293,19 @@ public class MainActivity extends Activity {
         java.util.LinkedHashMap<String, String> f = new java.util.LinkedHashMap<String, String>();
         putIf(f, "\u7528\u6237\u540d", un);
         putIf(f, "\u7528\u6237 ID", pick(d, "id", "uid", "userid", "user_id"));
-        putIf(f, "\u7528\u6237\u7ec4", pick(d, "usergroup", "group", "user_group", "term"));
+        putIf(f, "\u7528\u6237\u7ec4", pick(d, "usergroup", "group", "user_group"));
         putIf(f, "\u5b9e\u540d\u8ba4\u8bc1", realname(pick(d, "realname", "real_name")));
-        putIf(f, "\u96a7\u9053\u6570\u91cf", pick(d, "tunnel", "tunnnelCount", "tunnelCount", "tunnel_count"));
-        putIf(f, "\u4eab\u6709\u5e26\u5bbd", bandwidth(pick(d, "bandwidth")));
-        putIf(f, "\u6ce8\u518c\u65f6\u95f4", pick(d, "regtime", "reg_time", "createtime", "create_time"));
-        putIf(f, "\u79ef\u5206", pick(d, "integral", "points", "score"));
+        putIf(f, "QQ", pick(d, "qq", "qqnum", "qq_number"));
+        putIf(f, "\u4f1a\u5458\u5230\u671f", pick(d, "term", "expire", "expiretime", "vip_expire"));
+        // 官方：tunnel = 已创建，tunnnelCount = 上限；缺已创建时用真实隧道列表长度兜底
+        String cur = pick(d, "tunnel", "tunnelstate", "tunnel_count", "tunnels");
+        String lim = pick(d, "tunnnelCount", "tunnelCount", "tunnel_limit", "max_tunnel");
+        if (cur.length() == 0) cur = String.valueOf(chmCards().size());
+        putIf(f, "\u96a7\u9053\u9650\u5236", lim.length() > 0 ? cur + " / " + lim : cur);
+        putIf(f, "\u5e26\u5bbd\u9650\u5236", bandwidth(pick(d, "bandwidth")));
+        putIf(f, "\u6ce8\u518c\u65f6\u95f4", regtimeShort(pick(d, "regtime", "reg_time", "createtime", "create_time")));
+        putIf(f, "\u5269\u4f59\u79ef\u5206", pick(d, "integral", "points", "score"));
+        putIf(f, "\u5f53\u524d\u8fde\u63a5", pick(d, "totalCurConns", "cur_conns", "connections"));
         putIf(f, "\u7d2f\u8ba1\u4e0a\u884c", humanBytes(pick(d, "total_upload", "upload", "totalUpload")));
         putIf(f, "\u7d2f\u8ba1\u4e0b\u884c", humanBytes(pick(d, "total_download", "download", "totalDownload")));
         if (!f.isEmpty() || un.length() > 0 || mail.length() > 0) {
