@@ -360,7 +360,9 @@ public final class RefUI {
                 ("#" + t.id).length(), SpannableString.SPAN_EXCLUSIVE_EXCLUSIVE);
         id.setText(ss);
         tx.addView(id);
-        TextView sub = tv(t.type + " · " + t.status, 15, BLUE, false);
+        // v6.10：官方在线/离线 与 本机进程状态分开，不再让「在线」冒充「运行中」
+        TextView sub = tv(t.type + " · " + t.status
+                + (t.running ? " · 本机运行中" : " · 本机未启动"), 15, BLUE, false);
         sub.setPadding(0, dp(a, 3), 0, 0);
         tx.addView(sub);
         head.addView(tx, new LinearLayout.LayoutParams(0,
@@ -668,6 +670,22 @@ public final class RefUI {
         }
         addFoot(h, "取消", "确定", new View.OnClickListener() {
             public void onClick(View v) { h.dlg.dismiss(); cb.onDone(picked); }
+        });
+        h.dlg.show();
+    }
+
+    /** v6.10：版本更新专用卡，按钮直接写「去下载」。 */
+    public void showUpdate(String title, String msg, final Runnable onDownload) {
+        final AlertDialogHolder h = card(title);
+        TextView m = tv(msg, 13, TEXT, false);
+        m.setPadding(0, 0, 0, dp(a, 8));
+        m.setLineSpacing(dp(a, 3), 1f);
+        h.box.addView(m);
+        addFoot(h, "稍后", "去下载", new View.OnClickListener() {
+            public void onClick(View v) {
+                h.dlg.dismiss();
+                if (onDownload != null) onDownload.run();
+            }
         });
         h.dlg.show();
     }
@@ -1234,10 +1252,10 @@ public final class RefUI {
 
         // ---- v6.9：外观/通知归位 + 上一轮迁入设置的信息类全部保留 ----
         b.addView(featureGroup("",
-            new int[]{14, 15},
-            new String[]{"外观主题（8 套预设）", "通知栏设置"},
-            new String[]{"切换后整页即时生效", "折叠 / 密度 / 快捷操作 / 系统通知"},
-            new int[]{57, 60}), lp(0, 8));
+            new int[]{15},
+            new String[]{"通知栏设置"},
+            new String[]{"折叠 / 密度 / 快捷操作 / 系统通知"},
+            new int[]{60}), lp(0, 8));
 
         b.addView(section("设备与关于"), lp(0, 16));
         b.addView(featureGroup("",
@@ -1260,10 +1278,10 @@ public final class RefUI {
 
         b.addView(section("其他"), lp(0, 16));
         b.addView(featureGroup("",
-            new int[]{14, 15},
-            new String[]{"其他功能（分类浏览）", "版本历史"},
-            new String[]{"5 类功能中心，不再堆进一个长弹窗", "各版本时间线"},
-            new int[]{-1, 56}), lp(0, 8));
+            new int[]{14},
+            new String[]{"其他功能（分类浏览）"},
+            new String[]{"5 类互不重复的功能，每项都有实际动作"},
+            new int[]{-1}), lp(0, 8));
 
         // ---- 应用更新 ----
         b.addView(section("应用更新"), lp(0, 14));
@@ -1325,12 +1343,17 @@ public final class RefUI {
         b.addView(section("内核与运行状态"), lp(0, 22));
         LinearLayout k = card();
         k.setPadding(dp(a, 16), dp(a, 18), dp(a, 16), dp(a, 18));
-        k.addView(tv("安装状态：" + d.kernel, 18, TEXT, true));
+        // v6.10：安装状态已在上方「内核状态与版本」展示，这里不再重复一遍
         LinearLayout au = new LinearLayout(a);
         au.setOrientation(LinearLayout.HORIZONTAL);
         au.setGravity(Gravity.CENTER_VERTICAL);
-        au.setPadding(0, dp(a, 18), 0, 0);
-        au.addView(tv("自动更新 frpc", 17, TEXT, true), new LinearLayout.LayoutParams(0,
+        LinearLayout auTx = new LinearLayout(a);
+        auTx.setOrientation(LinearLayout.VERTICAL);
+        auTx.addView(tv("自动检测更新", 17, TEXT, true));
+        TextView auSub = tv("进入 App 时自动检测是否有新版本，有就弹出下载界面", 12, SUB, false);
+        auSub.setPadding(0, dp(a, 4), 0, 0);
+        auTx.addView(auSub);
+        au.addView(auTx, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         SwitchView sw = new SwitchView(a, d.autoUpdate);
         sw.setOnClickListener(new View.OnClickListener() {

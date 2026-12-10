@@ -33,11 +33,24 @@ public final class TunnelStore {
             return (name.length() > 0 ? name : "未命名隧道")
                     + (onlineLooksUp() ? "  ● 在线" : "  ○ 离线");
         }
+        /** v6.10：只认「完整字段值 = 在线」，不再用 contains("1") 猜。
+         *  旧版把 "2026-12-10 19:14:18"、端口 8089 里的 1 全当在线，
+         *  官方面板显示离线时 App 却显示在线 + 停止按钮。 */
         public boolean onlineLooksUp() {
-            String s = (online + " " + nodestate).toLowerCase();
-            return s.contains("online") || s.contains("true") || s.contains("1")
-                    || s.contains("运行") || s.contains("正常");
+            String v = on(online);
+            if (v.length() > 0) return isOnlineWord(v);
+            return isOnlineWord(on(nodestate));
         }
+        private static String on(String s) {
+            return s == null ? "" : s.trim().toLowerCase(java.util.Locale.CHINA);
+        }
+        private static boolean isOnlineWord(String s) {
+            return s.equals("1") || s.equals("true") || s.equals("yes")
+                    || s.equals("online") || s.equals("running")
+                    || s.equals("运行") || s.equals("运行中")
+                    || s.equals("正常") || s.equals("已连接");
+        }
+        public String onlineText() { return onlineLooksUp() ? "在线" : "离线"; }
         public String sub() {
             StringBuilder b = new StringBuilder();
             b.append(node.length() > 0 ? node : "节点 —");

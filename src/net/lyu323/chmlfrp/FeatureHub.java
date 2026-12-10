@@ -194,12 +194,16 @@ public final class FeatureHub {
             "启动 / 地址 / 重连 / 分享", "自检 / 评分 / 端口 / 访问诊断",
             "备份恢复 / 模板 / 节点 / 测速", "日志 / 导出 / 过滤 / 诊断报告",
             "登录方式 / 作者 / 版本 / 内置小站"};
+    /** v6.10：只留互不重复、点了有真实动作的项。
+     *  旧版 9/10/11/12/19/61/62 都是同一份自检报告；18/64、19/65、16/66、
+     *  26/71、20/31 两处重复；22/27/41/56/72 纯说明文字（用户说「没效果」）。
+     *  底层实现全部保留，只是界面不再有重复/空壳入口。 */
     private static final int[][] HUB_GROUP_IDS = {
             {1, 2, 3, 4, 5, 6, 7, 8},
-            {9, 10, 11, 12, 16, 17, 18, 19, 20, 61, 62, 63},
-            {13, 14, 15, 21, 22, 23, 26, 27, 29, 30, 31, 32},
-            {34, 35, 36, 39, 40, 41, 42, 64, 65, 66, 67},
-            {43, 53, 56, 68, 69, 70, 71, 72},
+            {9, 16, 17, 18, 20, 63},
+            {13, 14, 15, 23, 29, 30, 32},
+            {35, 36, 39, 40, 42},
+            {43, 53, 70},
     };
     public static String[] hubGroupNames() { return HUB_GROUPS; }
     public static String[] hubGroupSubs() { return HUB_GROUP_SUBS; }
@@ -561,7 +565,7 @@ public final class FeatureHub {
     }
     private static String engineCheck(Context c) {
         StringBuilder b = new StringBuilder("引擎 / 版本自检\n\n");
-        b.append(nl("App 版本", "3.17.0"))
+        b.append(nl("App 版本", "3.18.0"))
          .append(nl("更新仓库", "lyu323/chmlfrp-launcher"))
          .append(nl("包名", c.getPackageName()));
         b.append('\n').append(kernelText(c)).append('\n').append(configInfo(c));
@@ -861,7 +865,7 @@ public final class FeatureHub {
     }
 
     private static String selfCheck(Context c) {
-        StringBuilder b = new StringBuilder("一键自检 · ChmlFrp 启动器 v3.17.0\n\n");
+        StringBuilder b = new StringBuilder("一键自检 · ChmlFrp 启动器 v3.18.0\n\n");
         b.append(deviceText()).append('\n');
         b.append(mem(c)).append('\n');
         b.append(kernelText(c)).append('\n');
@@ -934,7 +938,7 @@ public final class FeatureHub {
 
     private static String versionScan(Context c) {
         StringBuilder b = new StringBuilder("版本与架构扫描\n\n");
-        b.append(nl("App 版本", "3.17.0")).append(nl("更新仓库", "lyu323/chmlfrp-launcher"))
+        b.append(nl("App 版本", "3.18.0")).append(nl("更新仓库", "lyu323/chmlfrp-launcher"))
          .append(nl("主 ABI", Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "—"))
          .append(nl("全部 ABI", join(Build.SUPPORTED_ABIS)));
         try {
@@ -1189,7 +1193,7 @@ public final class FeatureHub {
          .append("四、事实边界\n")
          .append("  官方 API 没有的字段（邮箱 / 剩余流量 / 带宽 / 注册时间 / 节点负载）统一显示 —。\n")
          .append("  签到有人机验证码，App 不绕过；内核为第三方闭源二进制，不随源码分发。\n\n")
-         .append("版本 3.17.0 · 仓库 lyu323/chmlfrp-launcher");
+         .append("版本 3.18.0 · 仓库 lyu323/chmlfrp-launcher");
         return b.toString();
     }
     private static String license() {
@@ -1228,12 +1232,12 @@ public final class FeatureHub {
     }
     private static String versionHistory() {
         return "版本时间线\n\n"
-             + "v6.9.0  登录修复 / 精简基础版：历史完整版所有功能搬回新 UI 框架，UI 字号与弹窗优化\n"
+             + "v6.10.0  状态修复 / 入口去重：历史完整版所有功能搬回新 UI 框架，UI 字号与弹窗优化\n"
              + "v6.3.0  功能全量排查修复：双引擎账号、真保活锁、真预检/测速/通知字段、单包合并\n"
              + "v6.2.0  真实数据回归：接回官方 API，清除写死示例值\n"
              + "v6.1.0  五页白卡 UI 框架与胶囊 Dock 重构\n"
              + "v5.1.0  双引擎完整控制台（历史功能基线）\n\n"
-             + "当前版本 3.17.0 · 更新源 lyu323/chmlfrp-launcher";
+             + "当前版本 3.18.0 · 更新源 lyu323/chmlfrp-launcher";
     }
     private static String tokenWhy() {
         return "令牌为什么会过期\n\n"
