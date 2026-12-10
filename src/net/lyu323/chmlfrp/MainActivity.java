@@ -1,5 +1,6 @@
 package net.lyu323.chmlfrp;
 
+import android.animation.ObjectAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.DialogInterface;
@@ -16,6 +17,7 @@ import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -23,7 +25,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-/** 极简启动器：悬浮胶囊 Dock 框架 + 账号/隧道/检查更新/联系作者。纯 Java 代码绘制。 */
+/** 极简启动器：5 个真正独立页面 + 悬浮胶囊 Dock。纯 Java 代码绘制。 */
 public class MainActivity extends Activity {
 
     private static final int MATCH = LinearLayout.LayoutParams.MATCH_PARENT;
@@ -35,15 +37,17 @@ public class MainActivity extends Activity {
     private static final int BG    = 0xFFF4F6F8;
     private static final String[] TABS = {"\u96a7\u9053", "\u8282\u70b9", "\u65e5\u5fd7", "\u6211\u7684", "\u8bbe\u7f6e"};
 
-    private TextView accV, cfgV, stateV, lastOpV;
     private SharedPreferences sp;
     private final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
     private boolean alive = true;
-    private ScrollView scroll;
-    private LinearLayout box;
-    private final View[] anchors = new View[5];
+
+    private FrameLayout pageHost;
+    private final View[] pages = new View[5];
     private final View[] tabs = new View[5];
     private int sel = 0;
+
+    private TextView accV, cfgV, stateV;
+    private LinearLayout tunnelListV, logListV;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -51,7 +55,8 @@ public class MainActivity extends Activity {
             sp = getSharedPreferences("chmlfrp", MODE_PRIVATE);
             build();
             handleOAuth(getIntent());
-            refresh();
+            refreshInfo();
+            afterLogin();
             h.post(tick);
         } catch (Throwable t) {
             TextView e = new TextView(this);
@@ -64,103 +69,45 @@ public class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         setIntent(i);
-        try { handleOAuth(i); refresh(); } catch (Throwable ignored) {}
+        try { handleOAuth(i); refreshInfo(); afterLogin(); } catch (Throwable ignored) {}
     }
 
-    @Override protected void onResume() { super.onResume(); try { refresh(); } catch (Throwable ignored) {} }
+    @Override protected void onResume() { super.onResume(); try { refreshInfo(); } catch (Throwable ignored) {} }
     @Override protected void onDestroy() { alive = false; h.removeCallbacksAndMessages(null); super.onDestroy(); }
 
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             if (!alive) return;
-            try { stateV.setText(stateText()); } catch (Throwable ignored) {}
+            try { if (stateV != null) stateV.setText(stateText()); } catch (Throwable ignored) {}
             h.postDelayed(this, 2000);
         }
     };
 
-    // ------------------------------------------------------------ 界面
+    // ------------------------------------------------------------ 框架
     private void build() {
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(BG);
+        pageHost = new FrameLayout(this);
+        for (int i = 0; i < 5; i++) {
+            pages[i] = makePage(i);
+            pages[i].setVisibility(i == 0 ? View.VISIBLE : View.GONE);
+            pageHost.addView(pages[i], new FrameLayout.LayoutParams(MATCH, MATCH));
+        }
+        root.addView(pageHost, new FrameLayout.LayoutParams(MATCH, MATCH));
 
-        scroll = new ScrollView(this) {
-            @Override protected void onScrollChanged(int x, int y, int ox, int oy) {
-                super.onScrollChanged(x, y, ox, oy);
-                syncTabByScroll(y);
-            }
-        };
-        scroll.setVerticalScrollBarEnabled(false);
-        box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(16), dp(24), dp(16), dp(110));
-        scroll.addView(box, new ScrollView.LayoutParams(MATCH, WRAP));
-        root.addView(scroll, new FrameLayout.LayoutParams(MATCH, MATCH));
-
-        box.addView(title("ChmlFrp 启动器", 22, true), lp(0, 0));
-        box.addView(hair(), new LinearLayout.LayoutParams(MATCH, 1));
-
-        // ① 隧道
-        LinearLayout c0 = card(box); anchors[0] = c0;
-        c0.addView(title("\u96a7\u9053", 16, true), lp(0, 0));
-        c0.addView(sub("\u542f\u52a8 / \u505c\u6b62", 12), lp(0, 6));
-        LinearLayout r0 = row(c0);
-        r0.addView(btn("\u25b6 \u542f\u52a8", true, new View.OnClickListener() {
-            @Override public void onClick(View v) { startChm(); }
-        }), lpw());
-        r0.addView(btn("\u25a0 \u505c\u6b62", false, new View.OnClickListener() {
-            @Override public void onClick(View v) { stopChm(); }
-        }), lpw());
-
-
-        // ② 节点
-        LinearLayout c1 = card(box); anchors[1] = c1;
-        c1.addView(title("\u8282\u70b9", 16, true), lp(0, 0));
-        cfgV = sub("", 13); c1.addView(cfgV, lp(0, 10));
-        stateV = sub("", 13); c1.addView(stateV, lp(0, 8));
-
-        // ③ 日志
-        LinearLayout c2 = card(box); anchors[2] = c2;
-        c2.addView(title("\u65e5\u5fd7", 16, true), lp(0, 0));
-        lastOpV = sub("\u6682\u65e0\u64cd\u4f5c", 13); c2.addView(lastOpV, lp(0, 10));
-
-        // ④ 我的
-        LinearLayout c3 = card(box); anchors[3] = c3;
-        c3.addView(title("\u6211\u7684", 16, true), lp(0, 0));
-        accV = sub("\u8bfb\u53d6\u4e2d\u2026", 14); c3.addView(accV, lp(0, 10));
-        LinearLayout r1 = row(c3);
-        r1.addView(btn("\u767b\u5f55 / \u5207\u6362\u8d26\u53f7", true, new View.OnClickListener() {
-            @Override public void onClick(View v) { loginDialog(); }
-        }), lpw());
-        r1.addView(btn("\u9000\u51fa", false, new View.OnClickListener() {
-            @Override public void onClick(View v) { logout(); }
-        }), lpw());
-
-        // ⑤ 设置（内容经过 Dock 后方，复刻图中「应用更新」透字效果）
-        LinearLayout c4 = card(box); anchors[4] = c4;
-        c4.addView(title("\u5e94\u7528\u66f4\u65b0", 16, true), lp(0, 0));
-        c4.addView(btn("\u68c0\u67e5\u66f4\u65b0", false, new View.OnClickListener() {
-            @Override public void onClick(View v) { checkUpdate(); }
-        }), lp(0, 10));
-        c4.addView(btn("\u8054\u7cfb\u4f5c\u8005 \u00b7 QQ", false, new View.OnClickListener() {
-            @Override public void onClick(View v) { openQq(); }
-        }), lp(0, 8));
-
-        // 悬浮胶囊 Dock：半透明白、细描边、轻阴影，内容可从其后透出
         LinearLayout dock = new LinearLayout(this);
         dock.setOrientation(LinearLayout.HORIZONTAL);
         dock.setPadding(dp(6), dp(6), dp(6), dp(6));
         GradientDrawable dg = new GradientDrawable();
-        dg.setColor(0xEBFFFFFF); dg.setCornerRadius(dp(28));
-        dg.setStroke(1, 0x33FFFFFF);
-        dock.setBackground(dg);
-        dock.setElevation(dp(6));
+        dg.setColor(0xEBFFFFFF); dg.setCornerRadius(dp(28)); dg.setStroke(1, 0x33FFFFFF);
+        dock.setBackground(dg); dock.setElevation(dp(6));
         for (int i = 0; i < 5; i++) {
             View t = tabItem(TABS[i], i);
             tabs[i] = t; dock.addView(t, new LinearLayout.LayoutParams(0, MATCH, 1));
         }
-        FrameLayout.LayoutParams dp2 = new FrameLayout.LayoutParams(MATCH, dp(66), Gravity.BOTTOM);
-        dp2.leftMargin = dp(12); dp2.rightMargin = dp(12); dp2.bottomMargin = dp(14);
-        root.addView(dock, dp2);
+        FrameLayout.LayoutParams dpp = new FrameLayout.LayoutParams(MATCH, dp(66), Gravity.BOTTOM);
+        dpp.leftMargin = dp(12); dpp.rightMargin = dp(12); dpp.bottomMargin = dp(14);
+        root.addView(dock, dpp);
         setContentView(root);
         setSel(0);
 
@@ -169,7 +116,7 @@ public class MainActivity extends Activity {
                 @Override public WindowInsets onApplyWindowInsets(View v, WindowInsets ins) {
                     int top = ins.getSystemWindowInsetTop();
                     int nav = ins.getSystemWindowInsetBottom();
-                    box.setPadding(dp(16), top + dp(20), dp(16), dp(110));
+                    pageHost.setPadding(0, top, 0, 0);
                     FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) root.getChildAt(1).getLayoutParams();
                     p.bottomMargin = dp(14) + nav;
                     root.getChildAt(1).setLayoutParams(p);
@@ -179,6 +126,94 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** 真正的分页切换：只显示当前页，带 180ms 淡入 + 轻微上移。 */
+    private void showPage(int i, boolean anim) {
+        if (i < 0 || i > 4) return;
+        for (int k = 0; k < 5; k++)
+            pages[k].setVisibility(k == i ? View.VISIBLE : View.GONE);
+        sel = i;
+        setSel(i);
+        if (anim) {
+            View v = pages[i];
+            v.setAlpha(0f); v.setTranslationY(dp(10));
+            v.animate().alpha(1f).translationY(0f).setDuration(180)
+                .setInterpolator(new DecelerateInterpolator()).start();
+        }
+        try { refreshInfo(); } catch (Throwable ignored) {}
+    }
+
+    private View makePage(int idx) {
+        ScrollView sv = new ScrollView(this);
+        sv.setBackgroundColor(BG); sv.setVerticalScrollBarEnabled(false);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(22), dp(16), dp(110));
+        sv.addView(box, new ScrollView.LayoutParams(MATCH, WRAP));
+        box.addView(title("ChmlFrp 启动器", 22, true), lp(0, 0));
+        box.addView(hair());
+        if (idx == 0) fillTunnelPage(box);
+        else if (idx == 1) fillNodePage(box);
+        else if (idx == 2) fillLogPage(box);
+        else if (idx == 3) fillMePage(box);
+        else fillSetPage(box);
+        return sv;
+    }
+
+    // ------------------------------------------------------------ 四个通用页
+    private void fillNodePage(LinearLayout box) {
+        LinearLayout c = card(box);
+        c.addView(title("\u8282\u70b9", 16, true), lp(0, 0));
+        c.addView(sub("\u914d\u7f6e\u4e0e\u8fd0\u884c\u72b6\u6001", 12), lp(0, 6));
+        cfgV = sub("", 13); c.addView(cfgV, lp(0, 12));
+        stateV = sub("", 13); c.addView(stateV, lp(0, 8));
+        c.addView(btn("\u5237\u65b0", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { refreshInfo(); afterLogin(); toast("\u5df2\u5237\u65b0"); }
+        }), lp(0, 12));
+    }
+
+    private void fillLogPage(LinearLayout box) {
+        LinearLayout c = card(box);
+        c.addView(title("\u65e5\u5fd7", 16, true), lp(0, 0));
+        logListV = new LinearLayout(this);
+        logListV.setOrientation(LinearLayout.VERTICAL);
+        c.addView(logListV, lp(0, 10));
+        c.addView(btn("\u8bfb\u53d6\u8fd0\u884c\u65e5\u5fd7", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { readRuntimeLog(); }
+        }), lp(0, 10));
+        c.addView(btn("\u6e05\u7a7a\u65e5\u5fd7", false, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (logListV != null) logListV.removeAllViews();
+                toast("\u65e5\u5fd7\u5df2\u6e05\u7a7a");
+            }
+        }), lp(0, 8));
+        log("\u5df2\u5c31\u7eea");
+    }
+
+    private void fillMePage(LinearLayout box) {
+        LinearLayout c = card(box);
+        c.addView(title("\u6211\u7684", 16, true), lp(0, 0));
+        accV = sub("\u8bfb\u53d6\u4e2d\u2026", 14); c.addView(accV, lp(0, 12));
+        LinearLayout r = row(c);
+        r.addView(btn("\u767b\u5f55 / \u5207\u6362\u8d26\u53f7", true, new View.OnClickListener() {
+            @Override public void onClick(View v) { loginDialog(); }
+        }), lpw());
+        r.addView(btn("\u9000\u51fa", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { logout(); }
+        }), lpw());
+    }
+
+    private void fillSetPage(LinearLayout box) {
+        LinearLayout c = card(box);
+        c.addView(title("\u5e94\u7528\u66f4\u65b0", 16, true), lp(0, 0));
+        c.addView(btn("\u68c0\u67e5\u66f4\u65b0", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { checkUpdate(); }
+        }), lp(0, 10));
+        c.addView(btn("\u8054\u7cfb\u4f5c\u8005 \u00b7 QQ", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { openQq(); }
+        }), lp(0, 8));
+    }
+
+    // ------------------------------------------------------------ 控件工具
     private TextView title(String s, int size, boolean bold) {
         TextView t = new TextView(this);
         t.setText(s); t.setTextSize(size); t.setTextColor(TEXT);
@@ -235,7 +270,30 @@ public class MainActivity extends Activity {
 
     private void toast(String s) {
         Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
-        if (lastOpV != null) { lastOpV.setText(s); lastOpV.setTextColor(TEXT); }
+        log(s);
+    }
+    private void log(String s) {
+        try {
+            if (logListV == null) return;
+            java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault());
+            TextView t = sub(f.format(new java.util.Date()) + "  " + s, 12);
+            t.setTextColor(TEXT);
+            logListV.addView(t, lp(0, 4));
+            while (logListV.getChildCount() > 40) logListV.removeViewAt(0);
+        } catch (Throwable ignored) {}
+    }
+    private void readRuntimeLog() {
+        try {
+            java.io.File f = new java.io.File(getFilesDir(), "runtime.log");
+            if (!f.exists()) { toast("\u6682\u65e0\u8fd0\u884c\u65e5\u5fd7"); return; }
+            java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(f));
+            java.util.LinkedList<String> q = new java.util.LinkedList<String>();
+            String l;
+            while ((l = r.readLine()) != null) { q.add(l); if (q.size() > 60) q.removeFirst(); }
+            r.close();
+            for (String x : q) log(x);
+            toast("\u5df2\u8bfb\u53d6 " + q.size() + " \u884c");
+        } catch (Throwable t) { toast("\u8bfb\u53d6\u5931\u8d25\uff1a" + t.getMessage()); }
     }
 
     // ------------------------------------------------------------ 悬浮 Dock
@@ -243,25 +301,19 @@ public class MainActivity extends Activity {
         LinearLayout v = new LinearLayout(this);
         v.setOrientation(LinearLayout.VERTICAL); v.setGravity(Gravity.CENTER);
         v.setPadding(dp(2), dp(4), dp(2), dp(4));
-        TabIcon ic = new TabIcon(this, idx);
-        v.addView(ic, new LinearLayout.LayoutParams(dp(21), dp(21)));
+        v.addView(new TabIcon(this, idx), new LinearLayout.LayoutParams(dp(21), dp(21)));
         TextView t = new TextView(this);
         t.setText(label); t.setTextSize(10); t.setGravity(Gravity.CENTER);
         t.setTextColor(MUTED);
         v.addView(t, lp(0, 2));
         v.setTag(t);
         v.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View x) {
-                setSel(idx);
-                if (anchors[idx] != null)
-                    scroll.smoothScrollTo(0, Math.max(0, anchors[idx].getTop() - dp(12)));
-            }
+            @Override public void onClick(View x) { if (idx != sel) showPage(idx, true); }
         });
         return v;
     }
 
     private void setSel(int i) {
-        sel = i;
         for (int k = 0; k < 5; k++) {
             View v = tabs[k]; if (v == null) continue;
             GradientDrawable g = new GradientDrawable();
@@ -269,21 +321,12 @@ public class MainActivity extends Activity {
             g.setCornerRadius(dp(20));
             v.setBackground(g);
             Object tag = v.getTag();
-            if (tag instanceof TextView)
-                ((TextView) tag).setTextColor(k == i ? BLUE : MUTED);
+            if (tag instanceof TextView) ((TextView) tag).setTextColor(k == i ? BLUE : MUTED);
             View ic = ((LinearLayout) v).getChildAt(0);
             if (ic instanceof TabIcon) ((TabIcon) ic).setActive(k == i);
         }
     }
 
-    private void syncTabByScroll(int y) {
-        int best = 0;
-        for (int i = 0; i < 5; i++)
-            if (anchors[i] != null && anchors[i].getTop() <= y + dp(100)) best = i;
-        if (best != sel) setSel(best);
-    }
-
-    /** 线性自绘图标，不用 emoji / 不用图片资源。 */
     private static final class TabIcon extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final int type;
@@ -299,49 +342,48 @@ public class MainActivity extends Activity {
             float w = getWidth(), h = getHeight();
             float cx = w / 2f, cy = h / 2f;
             Path path = new Path();
-            if (type == 0) {           // 隧道：两条平行线 + 箭头
+            if (type == 0) {
                 c.drawLine(w * .18f, h * .35f, w * .82f, h * .35f, p);
                 c.drawLine(w * .18f, h * .65f, w * .82f, h * .65f, p);
                 path.moveTo(w * .68f, h * .22f); path.lineTo(w * .84f, h * .35f);
                 path.lineTo(w * .68f, h * .48f); c.drawPath(path, p);
-            } else if (type == 1) {    // 节点：折线
+            } else if (type == 1) {
                 path.moveTo(w * .14f, h * .62f); path.lineTo(w * .34f, h * .34f);
                 path.lineTo(w * .52f, h * .68f); path.lineTo(w * .70f, h * .30f);
                 path.lineTo(w * .86f, h * .55f); c.drawPath(path, p);
-            } else if (type == 2) {    // 日志：文档三横线
+            } else if (type == 2) {
                 c.drawRoundRect(w * .22f, h * .14f, w * .78f, h * .86f, 3, 3, p);
                 c.drawLine(w * .34f, h * .36f, w * .66f, h * .36f, p);
                 c.drawLine(w * .34f, h * .52f, w * .66f, h * .52f, p);
                 c.drawLine(w * .34f, h * .68f, w * .56f, h * .68f, p);
-            } else if (type == 3) {    // 我的：人形
+            } else if (type == 3) {
                 c.drawCircle(cx, h * .34f, w * .13f, p);
                 path.moveTo(w * .22f, h * .82f);
                 path.quadTo(w * .22f, h * .56f, cx, h * .56f);
                 path.quadTo(w * .78f, h * .56f, w * .78f, h * .82f);
                 c.drawPath(path, p);
-            } else {                   // 设置：齿轮简化
+            } else {
                 c.drawCircle(cx, cy, w * .20f, p);
                 c.drawCircle(cx, cy, w * .07f, p);
                 for (int k = 0; k < 8; k++) {
                     double a = Math.PI * 2 * k / 8;
-                    float x1 = cx + (float) Math.cos(a) * w * .27f;
-                    float y1 = cy + (float) Math.sin(a) * w * .27f;
-                    float x2 = cx + (float) Math.cos(a) * w * .37f;
-                    float y2 = cy + (float) Math.sin(a) * w * .37f;
-                    c.drawLine(x1, y1, x2, y2, p);
+                    c.drawLine(cx + (float) Math.cos(a) * w * .27f,
+                               cy + (float) Math.sin(a) * w * .27f,
+                               cx + (float) Math.cos(a) * w * .37f,
+                               cy + (float) Math.sin(a) * w * .37f, p);
                 }
             }
         }
     }
 
-    // ------------------------------------------------------------ 数据
-    private void refresh() {
+    // ------------------------------------------------------------ 账号
+    private void refreshInfo() {
         try {
             String t = sp.getString("token", "");
-            accV.setText(t.length() > 0 ? "\u5df2\u767b\u5f55 \u00b7 " + mask(t) : "\u672a\u767b\u5f55");
-            cfgV.setText(configText());
-            stateV.setText(stateText());
-        } catch (Throwable e) { accV.setText("\u72b6\u6001\u8bfb\u53d6\u5931\u8d25"); }
+            if (accV != null) accV.setText(t.length() > 0 ? "\u5df2\u767b\u5f55 \u00b7 " + mask(t) : "\u672a\u767b\u5f55");
+            if (cfgV != null) cfgV.setText(configText());
+            if (stateV != null) stateV.setText(stateText());
+        } catch (Throwable ignored) {}
     }
     private String mask(String t) {
         if (t.length() <= 8) return "****";
@@ -349,7 +391,7 @@ public class MainActivity extends Activity {
     }
     private void logout() {
         sp.edit().remove("token").remove("oauthState").remove("oauthVerifier").commit();
-        refresh(); toast("\u5df2\u9000\u51fa\u767b\u5f55");
+        refreshInfo(); afterLogin(); toast("\u5df2\u9000\u51fa\u767b\u5f55");
     }
 
     // ------------------------------------------------------------ 登录
@@ -368,30 +410,21 @@ public class MainActivity extends Activity {
             @Override public void onClick(View v) { openPanel(); }
         }), lp(0, 8));
 
-        new AlertDialog.Builder(this)
-            .setTitle("\u767b\u5f55")
-            .setView(b)
-            .setNegativeButton("\u53d6\u6d88", null)
-            .show();
+        new AlertDialog.Builder(this).setTitle("\u767b\u5f55").setView(b)
+            .setNegativeButton("\u53d6\u6d88", null).show();
     }
-
     private void pasteTokenDialog() {
         final EditText e = new EditText(this);
-        e.setHint("粘贴 Access Token");
-        e.setPadding(dp(14), dp(12), dp(14), dp(12));
-        new AlertDialog.Builder(this)
-            .setTitle("\u7c98\u8d34\u4ee4\u724c")
-            .setView(e)
+        e.setHint("粘贴 Access Token"); e.setPadding(dp(14), dp(12), dp(14), dp(12));
+        new AlertDialog.Builder(this).setTitle("\u7c98\u8d34\u4ee4\u724c").setView(e)
             .setPositiveButton("\u4fdd\u5b58", new DialogInterface.OnClickListener() {
                 @Override public void onClick(DialogInterface d, int w) {
                     String t = e.getText().toString().trim();
                     if (t.length() < 8) { toast("\u4ee4\u724c\u592a\u77ed"); return; }
-                    saveLogin(t); refresh(); toast("\u5df2\u4fdd\u5b58\u4ee4\u724c");
+                    saveLogin(t); refreshInfo(); afterLogin(); toast("\u5df2\u4fdd\u5b58\u4ee4\u724c");
                 }
-            })
-            .setNegativeButton("\u53d6\u6d88", null).show();
+            }).setNegativeButton("\u53d6\u6d88", null).show();
     }
-
     private void openPanel() {
         try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://panel.chmlfrp.net/"))); }
         catch (Throwable t) { toast("\u65e0\u6cd5\u6253\u5f00\u6d4f\u89c8\u5668"); }
@@ -410,8 +443,7 @@ public class MainActivity extends Activity {
                             }
                             String msg = "\u5f53\u524d\u7248\u672c " + info.current + "\n\u6700\u65b0\u7248\u672c " + info.tag
                                 + (info.newer ? "\n\u6709\u65b0\u7248\u53ef\u7528" : "\n\u5df2\u662f\u6700\u65b0");
-                            new AlertDialog.Builder(MainActivity.this)
-                                .setTitle("\u68c0\u67e5\u66f4\u65b0").setMessage(msg)
+                            new AlertDialog.Builder(MainActivity.this).setTitle("\u68c0\u67e5\u66f4\u65b0").setMessage(msg)
                                 .setPositiveButton("\u6253\u5f00\u4e0b\u8f7d\u9875", new DialogInterface.OnClickListener() {
                                     @Override public void onClick(DialogInterface d, int w) {
                                         try {
@@ -419,16 +451,13 @@ public class MainActivity extends Activity {
                                             startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(u)));
                                         } catch (Throwable t) { toast("\u65e0\u6cd5\u6253\u5f00\u6d4f\u89c8\u5668"); }
                                     }
-                                })
-                                .setNegativeButton("\u5173\u95ed", null).show();
+                                }).setNegativeButton("\u5173\u95ed", null).show();
                         }
                     });
                 }
             });
         } catch (Throwable t) { toast("\u68c0\u67e5\u66f4\u65b0\u5931\u8d25\uff1a" + t.getMessage()); }
     }
-
-    /** 联系作者：优先 QQ 原生 scheme 直达加好友页，没装 QQ 才退浏览器。 */
     private void openQq() {
         try {
             QqHelper.Result r = QqHelper.launch(this, QqHelper.QQ_LANDING_DEFAULT,
@@ -442,7 +471,162 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ============================================================ 隧道页（ChmlFrp）
+    private java.util.List<TunnelStore.T> tunnels = new java.util.ArrayList<TunnelStore.T>();
+
+    private void fillTunnelPage(LinearLayout box) {
+        LinearLayout c = card(box);
+        c.addView(title("ChmlFrp \u96a7\u9053", 16, true), lp(0, 0));
+        tunnelListV = new LinearLayout(this);
+        tunnelListV.setOrientation(LinearLayout.VERTICAL);
+        c.addView(tunnelListV, lp(0, 10));
+        LinearLayout r = row(c);
+        r.addView(btn("\u25b6 \u542f\u52a8", true, new View.OnClickListener() {
+            @Override public void onClick(View v) { startChm(); }
+        }), lpw());
+        r.addView(btn("\u25a0 \u505c\u6b62", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { stopChm(); }
+        }), lpw());
+        c.addView(btn("\u5237\u65b0\u96a7\u9053\u5217\u8868", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { afterLogin(); }
+        }), lp(0, 8));
+    }
+
+    private void renderTunnels(final java.util.List<TunnelStore.T> list) {
+        runOnUiThread(new Runnable() {
+            @Override public void run() {
+                tunnels = list;
+                if (tunnelListV == null) return;
+                tunnelListV.removeAllViews();
+                if (list == null || list.isEmpty()) {
+                    tunnelListV.addView(sub("\u672a\u767b\u5f55\u6216\u6682\u65e0\u96a7\u9053\uff0c\u767b\u5f55\u540e\u81ea\u52a8\u52a0\u8f7d", 13), lp(0, 4));
+                    return;
+                }
+                for (int i = 0; i < list.size() && i < 30; i++) {
+                    TunnelStore.T t = list.get(i);
+                    tunnelListV.addView(title(t.title(), 14, true), lp(0, 8));
+                    tunnelListV.addView(sub(t.sub(), 12), lp(0, 3));
+                    View line = new View(MainActivity.this);
+                    line.setBackgroundColor(LINE);
+                    tunnelListV.addView(line, new LinearLayout.LayoutParams(MATCH, 1));
+                }
+            }
+        });
+    }
+    /** 占位：用当前 Activity 作为 Context 建细线。 */
+    private Activity UnifiedActivityHolder() { return MainActivity.this; }
+
+    private void afterLogin() {
+        final String token = chmToken();
+        if (token.length() == 0) { renderTunnels(new java.util.ArrayList<TunnelStore.T>()); return; }
+        // 先显示本机缓存，离线也能看
+        renderTunnels(TunnelStore.load(this));
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    String r = Net.request(Net.API + "tunnel", token, null);
+                    TunnelStore.save(MainActivity.this, r);
+                    renderTunnels(TunnelStore.parse(r));
+                    log("\u5df2\u62c9\u53d6\u5b98\u65b9\u96a7\u9053\u5217\u8868");
+                } catch (final Throwable t) {
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() { log("\u96a7\u9053\u5217\u8868\u62c9\u53d6\u5931\u8d25\uff1a" + t.getMessage()); }
+                    });
+                }
+            }
+        }, "tunnels").start();
+    }
+
+    private String chmToken() {
+        String t = sp.getString("token", "");
+        return t.length() > 0 ? t : getSharedPreferences("chmlfrp", MODE_PRIVATE).getString("token", "");
+    }
+    private void saveLogin(String t) {
+        sp.edit().putString("token", t).commit();
+        getSharedPreferences("chmlfrp", MODE_PRIVATE).edit().putString("token", t).commit();
+    }
+
+    /** 启动前确保 current.conf 有内容 —— 这是之前「无法启动」的真因。 */
     private void startChm() {
+        final String token = chmToken();
+        if (token.length() == 0) { toast("\u8bf7\u5148\u767b\u5f55"); showPage(3, true); return; }
+        java.io.File cfg = Config.current(this);
+        if (cfg.exists() && cfg.length() > 0) { doStartChm(); return; }
+        toast("\u6b63\u5728\u4ece\u5b98\u65b9\u62c9\u53d6\u914d\u7f6e\u2026");
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    String node = "", names = "";
+                    if (!tunnels.isEmpty()) {
+                        node = tunnels.get(0).node;
+                        StringBuilder b = new StringBuilder();
+                        for (int i = 0; i < tunnels.size(); i++) {
+                            if (i > 0) b.append(',');
+                            b.append(tunnels.get(i).name);
+                        }
+                        names = b.toString();
+                    }
+                    String body = Net.request(Net.configUrl(node, names), token, null);
+                    final String text = extractConfig(body);
+                    if (text.length() < 10) throw new IllegalStateException("\u5b98\u65b9\u672a\u8fd4\u56de\u914d\u7f6e\u5185\u5bb9");
+                    Config.write(MainActivity.this, "default", text);
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            log("\u914d\u7f6e\u5df2\u5c31\u7eea\uff0c\u6b63\u5728\u542f\u52a8");
+                            doStartChm();
+                        }
+                    });
+                } catch (final Throwable t) {
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            new AlertDialog.Builder(MainActivity.this).setTitle("\u542f\u52a8\u5931\u8d25")
+                                .setMessage("\u65e0\u6cd5\u4ece\u5b98\u65b9\u62c9\u53d6\u914d\u7f6e\uff1a" + t.getMessage()
+                                    + "\n\n\u8bf7\u786e\u8ba4\u5df2\u767b\u5f55\u3001\u5b98\u65b9\u9762\u677f\u5df2\u521b\u5efa\u96a7\u9053\u3002")
+                                .setPositiveButton("\u77e5\u9053", null).show();
+                            log("\u542f\u52a8\u5931\u8d25\uff1a" + t.getMessage());
+                        }
+                    });
+                }
+            }
+        }, "config").start();
+    }
+
+    /** 兼容官方多种返回形态：data 字符串 / data 对象 / state:success / 裸 INI-TOML 文本。 */
+    private String extractConfig(String body) {
+        if (body == null) return "";
+        try {
+            org.json.JSONObject o = new org.json.JSONObject(body);
+            int code = o.optInt("code", 200);
+            String state = o.optString("state", "");
+            if (code != 200 && code != 0 && !"success".equalsIgnoreCase(state)) return "";
+            Object d = o.opt("data");
+            if (d instanceof String && ((String) d).length() > 10) return (String) d;
+            if (d instanceof org.json.JSONObject) {
+                org.json.JSONObject j = (org.json.JSONObject) d;
+                String[] keys = {"config", "data", "text", "content", "file", "ini", "toml", "conf"};
+                for (int i = 0; i < keys.length; i++) {
+                    String s = j.optString(keys[i], "");
+                    if (s.length() > 10) return s;
+                }
+                java.util.Iterator<String> it = j.keys();
+                while (it.hasNext()) {
+                    Object v = j.opt(it.next());
+                    if (v instanceof String && ((String) v).length() > 20) return (String) v;
+                }
+            }
+            String[] top = {"config", "data", "text", "content"};
+            for (int i = 0; i < top.length; i++) {
+                Object v = o.opt(top[i]);
+                if (v instanceof String && ((String) v).length() > 10) return (String) v;
+            }
+        } catch (Throwable ignored) {}
+        String s = body.trim();
+        if (s.contains("[common]") || s.contains("serverAddr") || s.contains("server_addr")
+                || s.startsWith("[") && s.contains("=")) return body;
+        return "";
+    }
+
+    private void doStartChm() {
         try {
             Intent s = new Intent(this, FrpService.class)
                 .setAction(FrpService.ACTION_START)
@@ -450,27 +634,28 @@ public class MainActivity extends Activity {
                 .putExtra(FrpService.EXTRA_UTOKEN, "")
                 .putExtra(FrpService.EXTRA_PID, "");
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(s); else startService(s);
-            toast("已请求启动 ChmlFrp");
-        } catch (Throwable t) { toast("启动失败：" + t.getMessage()); }
+            toast("\u5df2\u8bf7\u6c42\u542f\u52a8\uff0c\u72b6\u6001\u7a0d\u540e\u81ea\u52a8\u66f4\u65b0");
+            h.postDelayed(new Runnable() {
+                @Override public void run() { refreshInfo(); }
+            }, 1500);
+        } catch (Throwable t) { toast("\u542f\u52a8\u5931\u8d25\uff1a" + t.getMessage()); }
     }
     private void stopChm() {
         try {
             startService(new Intent(this, FrpService.class).setAction(FrpService.ACTION_STOP));
-            toast("已请求停止");
-        } catch (Throwable t) { toast("停止失败：" + t.getMessage()); }
+            toast("\u5df2\u8bf7\u6c42\u505c\u6b62");
+        } catch (Throwable t) { toast("\u505c\u6b62\u5931\u8d25\uff1a" + t.getMessage()); }
     }
     private String stateText() {
-        try { return "ChmlFrp：" + FrpService.stateLabel(); }
-        catch (Throwable t) { return "状态以通知栏为准"; }
+        try { return "ChmlFrp\uff1a" + FrpService.stateLabel(); }
+        catch (Throwable t) { return "\u72b6\u6001\u4ee5\u901a\u77e5\u680f\u4e3a\u51c6"; }
     }
     private String configText() {
-        try { return Config.names(this).size() + " 个配置文件"; }
-        catch (Throwable t) { return "配置文件读取中"; }
-    }
-    private void saveLogin(String t) {
-        if (t.length() < 8) { toast("令牌太短"); return; }
-        sp.edit().putString("token", t).commit();
-        refresh(); toast("已保存令牌");
+        try {
+            java.io.File f = Config.current(this);
+            return (f.exists() && f.length() > 0 ? "\u914d\u7f6e\u5df2\u5c31\u7eea" : "\u914d\u7f6e\u672a\u5c31\u7eea")
+                + " \u00b7 " + Config.names(this).size() + " \u4e2a\u914d\u7f6e\u6587\u4ef6";
+        } catch (Throwable t) { return "\u914d\u7f6e\u8bfb\u53d6\u4e2d"; }
     }
 
 
@@ -511,7 +696,7 @@ public class MainActivity extends Activity {
                             getSharedPreferences("chmlfrp", MODE_PRIVATE).edit().putString("token", at).commit();
                             sp.edit().putString("token", at).putString("oauthRefresh", rt)
                                 .remove("oauthState").remove("oauthVerifier").commit();
-                            refresh();
+                            refreshInfo(); afterLogin();
                             toast("OAuth \u767b\u5f55\u6210\u529f\uff0c\u4e0b\u6b21\u6253\u5f00\u65e0\u9700\u518d\u6388\u6743");
                         }
                     });
