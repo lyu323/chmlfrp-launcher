@@ -45,7 +45,7 @@ public final class UpdateChecker {
     public static final String OTHER_REPO_URL = "https://github.com/" + OTHER_REPO;
 
     /** 当前版本，必须与 AndroidManifest.xml / build.sh 的 versionName 一致。 */
-    public static final String APP_VERSION = "3.16.0";
+    public static final String APP_VERSION = "3.17.0";
 
     public static final class Info {
         public boolean ok = false;          // 请求与解析是否成功

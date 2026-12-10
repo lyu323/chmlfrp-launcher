@@ -295,7 +295,7 @@ public final class RefUI {
         if (page == 0) {
             addAct(6, new View.OnClickListener() { public void onClick(View v) { act.onAdd(); } });      // ＋
             addAct(7, new View.OnClickListener() { public void onClick(View v) { act.onScan(); } });     // 扫码框
-            addAct(8, new View.OnClickListener() { public void onClick(View v) { act.onShield(); } });   // 盾
+            // v6.9：盾牌（功能中心）已整体移除，只保留基础功能
         } else if (page == 2) {
             addAct(9, new View.OnClickListener() { public void onClick(View v) { act.onLogTools(); } });  // 日志工具
             addAct(10, new View.OnClickListener() { public void onClick(View v) { act.onCopyLog(); } });  // 复制
@@ -604,6 +604,30 @@ public final class RefUI {
         h.dlg.show();
     }
 
+    /** v6.9：登录专用输入 —— 单行、密码可隐藏、确认按钮文案可定制。
+     *  旧版登录走 showInput()：5 行文本框 + 按钮叫「保存」，用户根本不知道要输密码。 */
+    public void showSingle(String title, String hint, String prefill, String okLabel,
+                           final boolean password, final InputCb cb) {
+        final AlertDialogHolder h = card(title);
+        final EditText e = new EditText(a);
+        e.setHint(hint);
+        e.setText(prefill == null ? "" : prefill);
+        e.setSelection(e.getText().length());
+        e.setTextSize(14);
+        e.setTextColor(TEXT);
+        e.setHintTextColor(0xFF8A93A0);
+        e.setBackground(roundStroke(GREY, LINE, 1, 10));
+        e.setPadding(dp(a, 12), dp(a, 10), dp(a, 12), dp(a, 10));
+        e.setSingleLine(true);
+        if (password) e.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        h.box.addView(e, lp(0, 4));
+        addFoot(h, "取消", okLabel, new View.OnClickListener() {
+            public void onClick(View v) { h.dlg.dismiss(); cb.onText(e.getText().toString()); }
+        });
+        h.dlg.show();
+    }
+
     /** v6.4：简单输入（搜索 / 自定义地址 / 单行设置）。 */
     public void showText(String title, String hint, String prefill, final InputCb cb) {
         final AlertDialogHolder h = card(title);
@@ -671,7 +695,7 @@ public final class RefUI {
         wrap.setOrientation(LinearLayout.VERTICAL);
         wrap.setBackground(cardBg());
         // v6.8：长菜单也有固定标题，滚到中段不再不知道自己在哪
-        String[] mt = {"隧道操作", "节点操作", "日志工具", "账号菜单", "设置菜单"};
+        String[] mt = {"隧道操作", "节点操作", "日志工具", "账号操作", "设置操作"};
         TextView mh = tv(mt[page], 15, TEXT, true);
         mh.setPadding(dp(a, 16), dp(a, 14), dp(a, 16), dp(a, 9));
         wrap.addView(mh);
@@ -1050,15 +1074,8 @@ public final class RefUI {
         tx.addView(mail);
         h.addView(tx, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        final TextView sign = tv(d.account.signText, 14,
-                d.account.signed ? 0xFF8A93A0 : BLUE, true);
-        sign.setBackground(d.account.signed ? round(0xFFD3DAE8, 10) : round(CARD, 10));
-        sign.setPadding(dp(a, 14), dp(a, 8), dp(a, 14), dp(a, 8));
-        sign.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { act.onSign(); }
-        });
-        press(sign);
-        h.addView(sign);
+        // v6.9：右上「登录」小按钮删除 —— 未登录时它和大按钮显示两个「登录」，
+        // 而且它其实是签到按钮（官方面板签到带验证码，App 本来也做不了）。
         c.addView(h);
 
         if (d.account.loggedIn) {
@@ -1147,25 +1164,21 @@ public final class RefUI {
         b.addView(t, lp(0, 10));
 
         // ---- 官方资料：没数据就不摆一屏「—」 ----
-        if (d.account.officialDetail != null
+        // v6.9：未登录不摆破折号墙；官方详情由 Official.accountText() 在全空时返回 ""，
+        // 这里再做一次登录态判定，双保险。
+        if (d.account.loggedIn && d.account.officialDetail != null
                 && d.account.officialDetail.trim().length() > 0) {
             b.addView(section("官方账号资料"), lp(0, 16));
             b.addView(detailCard(d.account.officialDetail), lp(0, 4));
         }
 
-        // ---- 账号与登录：v6.8 只留一个主入口，其余收进它的弹窗 ----
+        // ---- v6.9：精简到只留一个登录入口 ----
         b.addView(section("账号与登录"), lp(0, 16));
         b.addView(featureGroup("",
-            new int[]{14, 15, 11, 16},
-            new String[]{"登录 / 切换账号", "官方隧道详情", "官方节点详情", "cpolar 配置详情"},
-            new String[]{"登录一次自动保持，可存多个账号", "/tunnel 全字段：地址 / 端口 / 状态 / 流量",
-                         "/node + /nodeinfo：负载 / 内存 / 在线时长", "authtoken / yml / 9200 / 4040"},
-            new int[]{90, 81, 82, 83}), lp(0, 4));
-        b.addView(featureGroup("",
-            new int[]{11, 15},
-            new String[]{"令牌状态", "登录方式与说明"},
-            new String[]{"脱敏显示，不展示完整令牌", "密码不落盘 / 令牌加密存本机"},
-            new int[]{44, 43}), lp(0, 8));
+            new int[]{14},
+            new String[]{"登录 / 切换账号"},
+            new String[]{"登录一次自动保持，可存多个账号随时切换"},
+            new int[]{90}), lp(0, 8));
     }
 
     /** 多行等宽感详情卡：13sp、单行不折、细分割线，纯文本不装饰。 */
@@ -1200,13 +1213,13 @@ public final class RefUI {
     // 页 4：设置
     // =================================================================
     private void buildSettings(LinearLayout b) {
-        // ---- frpc 核心管理（参考架构；入口全部指向已有真实功能） ----
-        b.addView(section("frpc 核心管理"), lp(0, 6));
+        // ---- 内核状态 ----
+        b.addView(section("内核状态"), lp(0, 6));
         b.addView(featureGroup("",
-            new int[]{14, 11, 15, 16},
-            new String[]{"内核状态与版本", "引擎 / 版本自检", "检查 App 更新", "重新探测内核"},
-            new String[]{d.kernel, "内核 + 配置格式 + 本机 ABI", "按本仓库 Release 检查", "重新识别 INI / TOML 支持"},
-            new int[]{10, 10, 23, 11}), lp(0, 4));
+            new int[]{14},
+            new String[]{"内核状态与版本"},
+            new String[]{d.kernel},
+            new int[]{10}), lp(0, 4));
 
         // ---- 外观设置：主题模式分段 + 强调色圆点（真实写偏好并即时重画） ----
         b.addView(section("外观设置"), lp(0, 14));
@@ -1219,14 +1232,13 @@ public final class RefUI {
                          "填 6 位 HEX，留空恢复预设", "填 6 位 HEX，留空恢复预设", "只存 App 私有目录，不上传"},
             new int[]{84, 85, 86, 87}), lp(0, 8));
 
-        // ---- 外观设置：加回「外观主题（8 套预设）」 ----
+        // ---- v6.9：外观/通知归位 + 上一轮迁入设置的信息类全部保留 ----
         b.addView(featureGroup("",
             new int[]{14, 15},
             new String[]{"外观主题（8 套预设）", "通知栏设置"},
-            new String[]{"切换后即时生效，与外观中心同源", "折叠 / 密度 / 快捷操作 / 系统通知"},
+            new String[]{"切换后整页即时生效", "折叠 / 密度 / 快捷操作 / 系统通知"},
             new int[]{57, 60}), lp(0, 8));
 
-        // ---- v6.8：信息类从功能中心长弹窗整体迁入「设置」 ----
         b.addView(section("设备与关于"), lp(0, 16));
         b.addView(featureGroup("",
             new int[]{14, 15, 11, 16, 14, 15, 11, 16},
@@ -1246,23 +1258,22 @@ public final class RefUI {
                          "v1 地址 / 端点 / 用户 ID"},
             new int[]{44, 45, 46}), lp(0, 4));
 
+        b.addView(section("其他"), lp(0, 16));
+        b.addView(featureGroup("",
+            new int[]{14, 15},
+            new String[]{"其他功能（分类浏览）", "版本历史"},
+            new String[]{"5 类功能中心，不再堆进一个长弹窗", "各版本时间线"},
+            new int[]{-1, 56}), lp(0, 8));
+
         // ---- 应用更新 ----
         b.addView(section("应用更新"), lp(0, 14));
         b.addView(featureGroup("",
-            new int[]{16, 11},
-            new String[]{"当前版本与更新", "权限与保活体检"},
-            new String[]{"沿用原签名，可直接覆盖升级", "通知 / 电池优化 / 后台放行"},
-            new int[]{23, 25}), lp(0, 4));
+            new int[]{16},
+            new String[]{"检查 App 更新"},
+            new String[]{"沿用原签名，可直接覆盖升级"},
+            new int[]{23}), lp(0, 4));
 
-        // ---- 其他 ----
-        b.addView(section("其他"), lp(0, 14));
-        b.addView(featureGroup("",
-            new int[]{14, 15},
-            new String[]{"功能中心（分类浏览）", "版本历史"},
-            new String[]{"按 6 类展开，不再一次列满一屏", "各版本时间线"},
-            new int[]{-1, 56}), lp(0, 4));
-
-        // ---- 以下为 v6.4 原有内容，一字不删 ----
+        // ---- 守护进程与保活 ----
         b.addView(section("守护进程与保活"), lp(0, 14));
         int[] optIcons = {14, 11, 15, 16};
         String[][] opts = {
@@ -1602,7 +1613,7 @@ public final class RefUI {
                     Skin.setPreset(a, w == 0 ? 0 : (w == 1 ? 6 : 7));
                     Skin.apply(a);
                     Skin.applyBg(a, root);
-                    refresh();
+                    a.recreate();   // v6.9：整页重建，静态色板 + 顶栏 + 底栏一次生效
                 }
             });
             LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(
@@ -1657,7 +1668,7 @@ public final class RefUI {
                                 String.format("%06X", ACCENTS[idx] & 0xFFFFFF));
                         Skin.apply(a);
                         Skin.applyBg(a, root);
-                        refresh();
+                        a.recreate();   // v6.9：整页重建，静态色板 + 顶栏 + 底栏一次生效
                     }
                 });
                 LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(

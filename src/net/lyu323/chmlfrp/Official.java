@@ -58,7 +58,7 @@ public final class Official {
         c.setConnectTimeout(12000);
         c.setReadTimeout(20000);
         c.setRequestProperty("Accept", "application/json");
-        c.setRequestProperty("User-Agent", "Launcher/6.6.0");
+        c.setRequestProperty("User-Agent", "Launcher/6.9.0");
         if (form != null) {
             c.setRequestMethod("POST");
             c.setDoOutput(true);
@@ -73,8 +73,14 @@ public final class Official {
         InputStream is = code >= 400 ? c.getErrorStream() : c.getInputStream();
         String body = read(is);
         c.disconnect();
-        if (code >= 400) throw new IllegalStateException("HTTP " + code);
+        if (code >= 400) throw new IllegalStateException("HTTP " + code + " " + brief(body));
         return body;
+    }
+    /** v6.9：接口失败时把返回体带出来，不再只给一句「登录失败」。 */
+    private static String brief(String s) {
+        if (s == null) return "";
+        String x = s.replaceAll("[\r\n]+", " ").trim();
+        return x.length() > 120 ? x.substring(0, 120) + "…" : x;
     }
     private static String read(InputStream is) throws Exception {
         if (is == null) return "";
@@ -117,15 +123,23 @@ public final class Official {
         if (pass == null || pass.length() == 0) throw new IllegalStateException("密码不能为空");
         String form = "username=" + enc(user.trim()) + "&password=" + enc(pass);
         String r = http(V2 + "login", form);
-        JSONObject o = new JSONObject(r);
+        JSONObject o;
+        try { o = new JSONObject(r); }
+        catch (Exception e) {
+            throw new IllegalStateException("登录接口未返回 JSON：" + brief(r));
+        }
         if (!"success".equalsIgnoreCase(s(o, "state")) && o.optInt("code", 0) != 200) {
             String m = s(o, "msg");
-            throw new IllegalStateException(m.length() > 0 ? m : "登录失败");
+            throw new IllegalStateException(m.length() > 0 ? m : ("登录失败 " + brief(r)));
         }
         JSONObject d = o.optJSONObject("data");
         String tok = s(d, "usertoken");
-        if (tok.length() == 0) throw new IllegalStateException("接口未返回 usertoken");
+        if (tok.length() == 0)
+            throw new IllegalStateException("接口未返回 usertoken：" + brief(r));
         Session.saveManual(c, tok);
+        // v6.9：写完立刻回读。存不进去就明确报错，不再「提示成功但仍未登录」
+        if (Session.token(c).length() == 0)
+            throw new IllegalStateException("本机令牌保存失败，请重试或改用「粘贴令牌」");
         saveUser(c, d);
         return "登录成功 · 已在本机保持登录（不保存密码）";
     }
@@ -165,6 +179,10 @@ public final class Official {
     /** 官方账号详情全文（/userinfo 17 个有效字段，一个不少）。 */
     public static String accountText(Context c) {
         SharedPreferences p = biz(c);
+        // v6.9：没拉到任何用户资料时返回空串，UI 就不会摆一屏「—」
+        String probe = p.getString("u_id", "") + p.getString("u_username", "")
+                + p.getString("u_email", "") + p.getString("u_usertoken", "");
+        if (probe.trim().length() == 0) return "";
         StringBuilder b = new StringBuilder();
         b.append(line("用户 ID", p.getString("u_id", "")));
         b.append(line("用户名", p.getString("u_username", "")));

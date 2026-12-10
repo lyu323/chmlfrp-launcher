@@ -44,6 +44,9 @@ public final class BizApi {
         return "ChmlFrp：" + (Session.loggedIn(c) ? "已登录" : "未登录") + " · " + Session.expiryLabel(c) + "\n上次刷新：" + noteText(c);
     }
 
+    /** v6.9：浏览器授权失败原因，回调 UI 用来给出可读提示。 */
+    public static volatile String lastOAuthError = "";
+
     public static void startOAuth(Activity a) { 
         try {
             String[] pk = Net.pkce();
@@ -56,16 +59,33 @@ public final class BizApi {
                     android.widget.Toast.LENGTH_SHORT).show();
         } }
 
-    public static boolean onCallback(Context c, String code, String state) { 
-        if (state == null || !state.equals(biz(c).getString("state", ""))) return false;
+    public static boolean onCallback(Context c, String code, String state) {         lastOAuthError = "";
+        if (state == null || !state.equals(biz(c).getString("state", ""))) {
+            lastOAuthError = "state 校验失败，请重新发起浏览器授权";
+            return false;
+        }
         try {
             String r = Net.exchangeCode(code, biz(c).getString("verifier", ""));
             JSONObject o = new JSONObject(r);
-            if (o.optString("access_token", "").length() == 0) return false;
-            Session.save(c, o);
+            JSONObject d = o.optJSONObject("data");
+            String at = o.optString("access_token", "");
+            if (at.length() == 0 && d != null)
+                at = d.optString("access_token", d.optString("usertoken", ""));
+            if (at.length() == 0) {
+                lastOAuthError = "授权接口未返回令牌："
+                        + (r.length() > 120 ? r.substring(0, 120) + "…" : r);
+                return false;
+            }
+            if (!Session.save(c, o)) {
+                lastOAuthError = "本机令牌保存失败，请改用「粘贴令牌」";
+                return false;
+            }
             biz(c).edit().putBoolean("loggedIn", true).apply();
             return true;
-        } catch (Exception e) { return false; } }
+        } catch (Exception e) {
+            lastOAuthError = e.getMessage() == null ? e.toString() : e.getMessage();
+            return false;
+        } }
 
     /** v6.8 修复：v6.7 起账号改存加密库，旧版读的 int 从未有人写，永远返回 0。 */
     public static int accountCount(Context c) {

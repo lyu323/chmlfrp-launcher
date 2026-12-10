@@ -218,18 +218,29 @@ public class MainActivity extends Activity
 
     /** 官方 /login：用户名或邮箱 + 密码，令牌落本机，密码不保存。 */
     private void bizPwdLogin() {
-                input("ChmlFrp 用户名或邮箱（官方 /login）", "", new TextCb() {
+                inputLine("ChmlFrp 账号", "用户名或邮箱", "", "下一步", new TextCb() {
             public void onText(final String u) {
-                input("密码（只用于本次登录，不保存）", "", new TextCb() {
+                if (u.trim().length() == 0) { toast("账号不能为空"); return; }
+                inputPwd("密码", "只用于本次登录，不保存", new TextCb() {
                     public void onText(final String p) {
+                        if (p.length() == 0) { toast("密码不能为空"); return; }
+                        toast("正在登录…");
                         new Thread(new Runnable() {
                             public void run() {
                                 String r;
                                 try { r = Official.login(this0(), u, p); }
-                                catch (Throwable t) { r = "登录失败：" + t.getMessage(); }
+                                catch (Throwable t) {
+                                    r = "登录失败：" + t.getMessage()
+                                            + " 可改用「粘贴令牌」，不依赖登录接口。";
+                                }
                                 final String out = r;
                                 runOnUiThread(new Runnable() {
-                                    public void run() { toast(out); bizPull(); }
+                                    public void run() {
+                                        confirm(out.startsWith("登录成功") ? "登录成功" : "登录失败",
+                                                out, null);
+                                        bizPull();
+                                        refresh();
+                                    }
                                 });
                             }
                         }).start();
@@ -243,9 +254,7 @@ public class MainActivity extends Activity
         ui.showPick("外观主题（8 套）", Skin.presetNames(), new RefUI.PickCb() {
             public void onIndex(int i) {
                 Skin.setPreset(this0(), i);
-                Skin.apply(this0());
-                ui.refresh();
-                toast("已切换：" + Skin.presetNames()[i]);
+                applySkinNow("已切换：" + Skin.presetNames()[i]);
             }
         });
     }
@@ -255,9 +264,7 @@ public class MainActivity extends Activity
                 new TextCb() {
             public void onText(String v) {
                 Skin.setCustom(this0(), key, v);
-                Skin.apply(this0());
-                ui.refresh();
-                toast(v.trim().length() == 0 ? "已恢复预设色" : "已应用自定义色");
+                applySkinNow(v.trim().length() == 0 ? "已恢复预设色" : "已应用自定义色");
             }
         });
     }
@@ -271,15 +278,11 @@ public class MainActivity extends Activity
                     catch (Throwable t) { toast("无法打开图片选择器"); }
                 } else if (i == 1) {
                     Skin.clearBg(this0());
-                    Skin.apply(this0());
-                    ui.refresh();
-                    toast("背景图已清除");
+                    applySkinNow("背景图已清除");
                 } else {
                     Skin.clearCustom(this0());
                     Skin.clearBg(this0());
-                    Skin.apply(this0());
-                    ui.refresh();
-                    toast("已恢复纯色预设");
+                    applySkinNow("已恢复纯色预设");
                 }
             }
         });
@@ -290,38 +293,30 @@ public class MainActivity extends Activity
     // ================================================================
     private void acctHome() {
         Vault.migrate(this0());
-        if (Vault.count(this0()) == 0) {
-            ui.showPick("登录（一次保持）", new String[]{
-                    "账号密码登录（官方 /login）",
-                    "粘贴令牌 / authtoken",
-                    "取消"}, new RefUI.PickCb() {
-                public void onIndex(int w) {
-                    if (w == 0) bizPwdLogin();
-                    else if (w == 1) acctPaste();
-                }
-            });
-            return;
-        }
+        if (Vault.count(this0()) == 0) { loginMethodMenu(); return; }
         final String cur = currentLabel();
         ui.showPickSub("账号与登录",
-                new String[]{"当前：" + cur, "切换账号", "添加账号",
-                             "查看完整令牌（需验证）", "退出登录", "删除账号"},
+                new String[]{"当前：" + cur, "切换账号", "添加账号", "退出登录", "删除账号"},
                 new String[]{"已保持登录，下次打开自动使用", "已保存的账号一键切换",
-                             "密码登录或粘贴令牌", "仅本次显示，不写入日志",
-                             "清当前登录，保留已保存账号", "从本机彻底移除"},
+                             "密码登录或粘贴令牌", "清当前登录，已保存账号仍在",
+                             "从本机彻底移除（需验证）"},
                 new RefUI.PickCb() {
             public void onIndex(int w) {
                 switch (w) {
                     case 0: toast("已保持登录，不用再输密码"); break;
                     case 1: acctSwitch(); break;
                     case 2: acctAdd(); break;
-                    case 3: guardShowCurrent(); break;
-                    case 4: confirm("退出登录", "会清除当前登录状态，已保存的账号仍在，可随时切回。",
+                    case 3: confirm("退出登录", "会清除当前登录状态，已保存的账号仍在，可随时切回。",
                             new Runnable() { public void run() { exitAll(); } }); break;
-                    case 5: acctDelete(); break;
+                    case 4: acctDelete(); break;
                 }
             }
         });
+    }
+
+    private boolean hasChm() {
+        for (String eng : Vault.ENGINES) if ("chm".equals(eng)) return true;
+        return false;
     }
 
     /** 当前在用的账号名；没有就给一句引导。 */
@@ -406,7 +401,7 @@ public class MainActivity extends Activity
 
     private void acctSave() {
         Vault.migrate(this0());
-        input("给当前账号起个名字（留空自动生成）", "", new TextCb() {
+        inputLine("给当前账号起个名字", "留空自动生成", "", "保存", new TextCb() {
             public void onText(String label) {
                 int n = 0;
                 for (String eng : Vault.ENGINES) {
@@ -422,17 +417,7 @@ public class MainActivity extends Activity
         });
     }
 
-    private void acctAdd() {
-        ui.showPick("添加账号", new String[]{
-                "账号密码登录（官方 /login）",
-                "粘贴令牌 / authtoken",
-                "取消"}, new RefUI.PickCb() {
-            public void onIndex(int w) {
-                if (w == 0) bizPwdLogin();
-                else if (w == 1) acctPaste();
-            }
-        });
-    }
+    private void acctAdd() { loginMethodMenu(); }
 
     private void acctPaste() {
         final String[] engs = Vault.ENGINES;
@@ -445,11 +430,12 @@ public class MainActivity extends Activity
     }
 
     private void acctPasteFor(final String eng) {
-        input("粘贴 " + Vault.engineName(eng) + " 令牌（只存本机加密库）", "",
-                new TextCb() {
+        inputLine("粘贴 " + Vault.engineName(eng) + " 令牌", "从官方面板复制后粘贴", "",
+                "下一步", new TextCb() {
             public void onText(final String tok) {
                 if (tok.trim().length() == 0) { toast("令牌不能为空"); return; }
-                input("给这个账号起个名字（留空自动）", "", new TextCb() {
+                inputLine("给这个账号起个名字", "留空自动生成", "", "保存并登录",
+                        new TextCb() {
                     public void onText(String label) {
                         Vault.migrate(this0());
                         Vault.putCurrent(this0(), eng, tok.trim(), "", label, "", "");
@@ -505,9 +491,7 @@ public class MainActivity extends Activity
         super.onActivityResult(req, res, data2);
         if (req == 6601 && res == RESULT_OK && data2 != null && data2.getData() != null) {
             String r = Skin.saveBg(this0(), data2.getData());
-            Skin.apply(this0());
-            ui.refresh();
-            toast(r);
+            applySkinNow(r);
         } else if (req == 6602) {
             String p = Vault.takePending(this0());
             if (res != RESULT_OK) { toast("已取消（未验证身份）"); return; }
@@ -582,6 +566,72 @@ public class MainActivity extends Activity
     // ================================================================
     protected interface TextCb { void onText(String s); }
 
+    /** v6.9：登录专用单行 / 密码输入，按钮文案写清动作。
+     *  旧版登录走 input()（5 行文本框 + 按钮叫「保存」），用户不知道该输密码。 */
+    protected void inputLine(String title, String hint, String prefill,
+                             String okLabel, final TextCb cb) {
+        ui.showSingle(title, hint, prefill, okLabel, false, new RefUI.InputCb() {
+            public void onText(String s) { cb.onText(s); }
+        });
+    }
+    protected void inputPwd(String title, String hint, final TextCb cb) {
+        ui.showSingle(title, hint, "", "登录", true, new RefUI.InputCb() {
+            public void onText(String s) { cb.onText(s); }
+        });
+    }
+
+    /** v6.9：配色 / 背景改动后整页重建。
+     *  旧版只调 Skin.apply() + ui.refresh()：静态色板更新了，但顶栏、底栏、窗口背景
+     *  都是构造时按旧色建好的 View，所以「点了没反应 / 要退到后台再进来才变」。
+     *  recreate() 会重跑 onCreate -> new RefUI -> Skin.apply -> applyBg，一次全刷新。 */
+    private void applySkinNow(String msg) {
+        Skin.apply(this0());
+        toast(msg);
+        recreate();
+    }
+
+    /** v6.9：登录方式统一菜单 —— 粘贴令牌 / 浏览器授权 / 账号密码，只留底部一个取消。 */
+    private void loginMethodMenu() {
+        java.util.ArrayList<String> names = new java.util.ArrayList<String>();
+        java.util.ArrayList<String> subs = new java.util.ArrayList<String>();
+        final java.util.ArrayList<Integer> acts = new java.util.ArrayList<Integer>();
+        names.add("粘贴令牌 / authtoken（推荐）");
+        subs.add("从官方面板复制，粘贴即保持登录"); acts.add(1);
+        if (hasChm()) {
+            names.add("浏览器授权登录（OAuth）");
+            subs.add("跳转官方授权页，回调后自动保持登录"); acts.add(2);
+            names.add("账号密码登录（官方 /login）");
+            subs.add("密码只用于本次，不保存"); acts.add(0);
+        } else {
+            names.add("官方面板登录（浏览器）");
+            subs.add("打开面板，登录后复制 authtoken 回来粘贴"); acts.add(2);
+        }
+        final int[] map = new int[acts.size()];
+        for (int q = 0; q < map.length; q++) map[q] = acts.get(q);
+        ui.showPickSub("登录（一次保持）",
+                names.toArray(new String[0]), subs.toArray(new String[0]),
+                new RefUI.PickCb() {
+            public void onIndex(int w) {
+                if (w < 0 || w >= map.length) return;
+                if (map[w] == 0) bizPwdLogin();
+                else if (map[w] == 1) acctPaste();
+                else oauthLogin();
+            }
+        });
+    }
+
+    /** v6.9：OAuth 跳转浏览器登录回归（用户要求加回来）。
+     *  ChmlFrp 走 PKCE 授权页 + chmlerp://oauth/callback；Cpolar 打开官方面板。 */
+    private void oauthLogin() {
+        try {
+            BizApi.startOAuth(this0());
+            toast(hasChm() ? "已打开浏览器，授权完成后会自动返回 App"
+                           : "已打开 Cpolar 官方面板，登录后复制 authtoken 回来粘贴");
+        } catch (Throwable t) {
+            toast("无法打开浏览器：" + t.getMessage());
+        }
+    }
+
     protected void input(String title, String prefill, final TextCb cb) {
         ui.showInput(title, prefill, new RefUI.InputCb() {
             public void onText(String s) { cb.onText(s); }
@@ -616,14 +666,18 @@ public class MainActivity extends Activity
                 final String code = u.getQueryParameter("code");
                 final String state = u.getQueryParameter("state");
                 if (code == null) return;
+                i.setData(null);   // v6.9：recreate 后不再重复消费同一次回调
                 new Thread(new Runnable() {
                     public void run() {
                         final boolean ok = BizApi.onCallback(this0(), code, state);
+                        final String err = BizApi.lastOAuthError;
                         runOnUiThread(new Runnable() {
                             public void run() {
-                                toast(ok ? "登录成功，正在拉取账号信息" : "登录回调校验失败，请重试");
-                                if (ok) bizPull(true);
-                                else refresh();
+                                if (ok) { toast("登录成功，正在拉取账号信息"); bizPull(); }
+                                else confirm("浏览器登录未完成",
+                                        (err != null && err.length() > 0 ? err : "授权回调校验失败")
+                                        + "\n\n可改用「粘贴令牌」或「账号密码登录」。", null);
+                                refresh();
                             }
                         });
                     }
@@ -770,25 +824,18 @@ public class MainActivity extends Activity
             "设为当前节点", "测速该节点", "复制节点名", "查看该节点隧道", "拉取该节点配置"});
         if (page == 2) return addMore(2, new String[]{
             "复制全部日志", "清空日志", "分享日志", "查看内核版本"});
-        if (page == 3) return addMore(3, new String[]{"登录 / 切换账号", "添加账号（密码或粘贴令牌）", "刷新账号信息",
-            "签到信息与签到", "登录状态"});
+        if (page == 3) return addMore(3, new String[]{"登录 / 切换账号", "添加账号（含浏览器授权）", "刷新账号信息", "签到信息与签到"});
         if (page == 4) return addMore(4, new String[]{
             "检查内核版本", "重新探测内核", "检查 App 更新", "通知栏字段设置", "权限与保活体检"});
         return null;
     }
 
-    /** 原菜单 + 历史完整版功能（FeatureHub），长菜单由 RefUI 自动限高滚动。 */
-    private String[] addMore(int page, String[] base) {
-        String[] more = FeatureHub.menus(page);
-        String[] r = new String[base.length + more.length];
-        System.arraycopy(base, 0, r, 0, base.length);
-        System.arraycopy(more, 0, r, base.length, more.length);
-        return r;
-    }
+    /** v6.9：精简版 —— ⋮ 菜单只保留基础项，不再追加 73 项历史功能。 */
+    private String[] addMore(int page, String[] base) { return base; }
 
     private void bizAction(final int page, final int index, final int item) {
         if (item == 1000) { emptyAction(page); return; }
-        final int[] base = {14, 5, 4, 5, 5};
+        final int[] base = {14, 5, 4, 4, 5};
         if (page >= 0 && page < base.length && item >= base[page]) {
             featureAction(page, item - base[page], index);
             return;
@@ -907,14 +954,13 @@ public class MainActivity extends Activity
             return;
         }
         if (page == 3) { switch (item) {
-                case 0: onFeature(90); break;                  // 统一登录入口（真生效）
-                case 1: onFeature(92); break;                  // 添加账号
+                case 0: onFeature(90); break;
+                case 1: onFeature(92); break;
                 case 2: bizPull(false); break;
                 case 3:
                     confirm("签到信息", BizApi.signSummary(this0())
                             + " 官方面板签到需点选验证码，App 不绕过验证。", null);
                     break;
-                case 4: confirm("登录状态", BizApi.loginStatus(this0()), null); break;
             } return; }
         if (page == 4) {
             switch (item) {
@@ -1009,9 +1055,8 @@ public class MainActivity extends Activity
     // =================================================================
     private void emptyAction(int page) {
         if (page == 2) { showFeature(35, FeatureHub.run(this0(), 35, "")); return; }
-        ui.showMenu(3, -1);
+        onFeature(90);
         bizPull(false);
-        toast("登录并刷新后，节点与隧道会显示在这里");
     }
 
     private void featureAction(int page, int i, int index) {
@@ -1093,6 +1138,12 @@ public class MainActivity extends Activity
                     showFeature(id, FeatureHub.finishText(this0(), t));
                 }
             });
+            return;
+        }
+        if (id == 57) {
+            // v6.9：主题切换要整页重建；若继续 showFeature，报告卡会挂在已销毁的 Activity 上
+            toast(r);
+            recreate();
             return;
         }
         showFeature(id, r);
@@ -1223,7 +1274,8 @@ public class MainActivity extends Activity
                 });
     }
 
-    /** v6.8：功能中心改为「6 类 → 每类一小页」，不再一次弹 52 项长列表。 */
+    /** v6.9：功能中心已整体移除，只保留基础功能。 */
+    /** v6.9：功能中心 5 类 → 每类一小页；入口收到「设置 → 其他」，顶栏不再堆图标。 */
     private void bizShield() {
         FeatureHub.touch(this0());
         ui.showPickSub("功能中心", FeatureHub.hubGroupNames(), FeatureHub.hubGroupSubs(),

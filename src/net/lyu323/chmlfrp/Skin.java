@@ -133,7 +133,7 @@ public final class Skin {
             out = new FileOutputStream(bgFile(c));
             bm.compress(Bitmap.CompressFormat.JPEG, 82, out);
             bm.recycle();
-            p(c).edit().putBoolean("bgOn", true).apply();
+            p(c).edit().putBoolean("bgOn", true).commit();   // v6.9：同步落盘，recreate 前必达
             return "背景图已保存到本机（不上传）";
         } catch (Exception e) {
             return "保存失败：" + e.getClass().getSimpleName();
@@ -144,7 +144,7 @@ public final class Skin {
     }
     public static void clearBg(Context c) {
         try { bgFile(c).delete(); } catch (Exception ignored) {}
-        p(c).edit().putBoolean("bgOn", false).apply();
+        p(c).edit().putBoolean("bgOn", false).commit();   // v6.9：同步落盘，recreate 前必达
     }
 
     /** 应用到根布局：底图 + 半透明色罩，保证卡片文字仍清晰。 */
@@ -165,17 +165,17 @@ public final class Skin {
     }
 
     public static void setPreset(Context c, int i) {
-        p(c).edit().putInt("skinPreset", i).apply();
+        p(c).edit().putInt("skinPreset", i).commit();   // v6.9：同步落盘，recreate 前必达
     }
     public static int preset(Context c) { return p(c).getInt("skinPreset", 0); }
     public static void setCustom(Context c, String key, String hex) {
         String h = hex == null ? "" : hex.trim().replace("#", "");
         if (h.length() > 0 && !h.matches("(?i)[0-9a-f]{6}")) h = "";
-        p(c).edit().putString(key, h).apply();
+        p(c).edit().putString(key, h).commit();   // v6.9：同步落盘，recreate 前必达
     }
     public static String custom(Context c, String key) { return p(c).getString(key, ""); }
     public static void clearCustom(Context c) {
         p(c).edit().remove("customBg").remove("customCard")
-                .remove("customText").remove("customAccent").apply();
+                .remove("customText").remove("customAccent").commit();   // v6.9：同步落盘，recreate 前必达
     }
 }

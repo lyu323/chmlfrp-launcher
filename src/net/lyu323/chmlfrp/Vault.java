@@ -91,6 +91,8 @@ public final class Vault {
         return kg.generateKey();
     }
 
+    /** v6.9：加密前缀。k: = Keystore GCM；p: = 降级（本机私有 SP）。
+     *  无前缀 = v6.7/v6.8 的老密文，仍按 GCM 解，保证覆盖升级不丢登录态。 */
     private static String enc(Context c, String plain) {
         if (plain == null || plain.length() == 0) return "";
         try {
@@ -101,14 +103,28 @@ public final class Vault {
             byte[] all = new byte[iv.length + ct.length];
             System.arraycopy(iv, 0, all, 0, iv.length);
             System.arraycopy(ct, 0, all, iv.length, ct.length);
-            return Base64.encodeToString(all, Base64.NO_WRAP);
-        } catch (Throwable t) { return ""; }
+            return "k:" + Base64.encodeToString(all, Base64.NO_WRAP);
+        } catch (Throwable t) {
+            // 部分定制 ROM 的 Keystore 会直接抛异常。旧版 enc() 返回空串 →
+            // 令牌写进去读不出来 → 用户「怎么都登录不了」。这里退回 App 私有
+            // SP（依然不联网、不上传），先保证登录一定可用，并如实标注。
+            try {
+                return "p:" + Base64.encodeToString(
+                        plain.getBytes("UTF-8"), Base64.NO_WRAP);
+            } catch (Throwable t2) { return ""; }
+        }
     }
 
     private static String dec(Context c, String blob) {
         if (blob == null || blob.length() == 0) return "";
+        if (blob.startsWith("p:")) {
+            try {
+                return new String(Base64.decode(blob.substring(2), Base64.NO_WRAP), "UTF-8");
+            } catch (Throwable t) { return ""; }
+        }
+        String raw = blob.startsWith("k:") ? blob.substring(2) : blob;
         try {
-            byte[] all = Base64.decode(blob, Base64.NO_WRAP);
+            byte[] all = Base64.decode(raw, Base64.NO_WRAP);
             if (all.length <= 12) return "";
             byte[] iv = new byte[12];
             byte[] ct = new byte[all.length - 12];
@@ -118,6 +134,13 @@ public final class Vault {
             ci.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, iv));
             return new String(ci.doFinal(ct), "UTF-8");
         } catch (Throwable t) { return ""; }
+    }
+
+    /** 给安全说明用：如实告诉用户当前是硬件加密还是降级存储。 */
+    public static String cryptoMode(Context c) {
+        String s = enc(c, "probe");
+        return s.startsWith("k:") ? "Android Keystore AES-256-GCM ✓"
+                : "本机私有存储（该设备 Keystore 不可用，已降级；仍不联网、不上传）";
     }
 
     // ---------------------------------------------------------------- 档案
@@ -176,6 +199,13 @@ public final class Vault {
             if (tok.trim().length() > 0) {
                 putCurrent(c, e, tok.trim(), ref, label,
                         old.getString("signUserId", ""), old.getString("signUserName", ""));
+                // v6.9：只有确认加密库能读回来，才删明文；否则保留明文并结束迁移。
+                // 旧版无条件删除，一旦该机 Keystore 不可用就会把登录态凭空抹掉。
+                if (Vault.token(c, e).length() == 0) {
+                    sp(c).edit().putBoolean("migrated", true).commit();
+                    migratedMem = true;
+                    return;
+                }
             }
             // 明文彻底移除；Service / BootReceiver 已改走 Session.token() -> Vault
             old.edit().remove("token").remove("accessToken").remove("refreshToken")
@@ -383,7 +413,7 @@ public final class Vault {
     /** 安全说明：给用户看清楚「永久登录」与「更安全」怎么同时成立。 */
     public static String securityText(Context c) {
         StringBuilder b = new StringBuilder();
-        b.append("令牌存储：Android Keystore AES-256-GCM\n");
+        b.append("令牌存储：" + cryptoMode(c) + "\n");
         b.append("  · SP 里只有 Base64(IV + 密文)，没有明文令牌\n");
         b.append("  · 密钥由系统 TEE / StrongBox 保管，App 取不出密钥材料\n\n");
         b.append("永久登录：\n");

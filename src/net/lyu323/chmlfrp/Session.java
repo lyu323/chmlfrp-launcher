@@ -21,21 +21,31 @@ public final class Session {
     }
 
     /** 保存一次 OAuth 结果；expiresIn 单位秒，缺省按 30 天。 */
-    public static void save(Context c, JSONObject o) {
+    /** v6.9：保存 OAuth / login 结果。兼容令牌在顶层或 data 里，写完立刻回读校验。 */
+    public static boolean save(Context c, JSONObject o) {
         String at = o.optString("access_token", "");
-        if (at.length() == 0) return;
         String rt = o.optString("refresh_token", "");
         long expires = o.optLong("expires_in", 0L);
+        JSONObject d = o.optJSONObject("data");
+        if (at.length() == 0 && d != null) {
+            at = d.optString("access_token", d.optString("usertoken", ""));
+            rt = d.optString("refresh_token", rt);
+            long ex = d.optLong("expires_in", 0L);
+            if (ex > 0) expires = ex;
+        }
+        if (at.length() == 0) return false;
         if (expires <= 0) expires = 2592000L;   // 服务端没给就按 30 天
         long expiryAt = System.currentTimeMillis() + expires * 1000L;
-        // v6.7：令牌进 Keystore 加密档案，SP 不再留明文
+        String label = o.optString("username", "");
+        if (label.length() == 0 && d != null) label = d.optString("username", "");
         Vault.migrate(c);
-        Vault.putCurrent(c, "chm", at, rt, o.optString("username", ""), "", o.optString("username", ""));
+        Vault.putCurrent(c, "chm", at, rt, label, "", label);
         p(c).edit()
              .putLong("tokenExpiry", expiryAt)
              .putString("tokenType", o.optString("token_type", "Bearer"))
              .putBoolean("oauthSession", true)
              .commit();
+        return token(c).length() > 0;
     }
 
     /** 手动填的令牌：不参与自动续期，但仍持久化。 */
