@@ -208,7 +208,19 @@ public final class TunnelStore {
         t.localIp = pick(o, "localip", "local_ip", "localIP");
         t.localPort = pick(o, "nport", "localport", "local_port", "localPort");
         t.domain = pick(o, "domain", "connectaddress", "connect_address",
-                "connect", "url", "customdomain", "custom_domains", "customDomains");
+                "connect", "url", "customdomain", "custom_domains", "customDomains",
+                "connect_addr", "connectAddr", "address", "addr", "hostname",
+                "domain_name", "domainName", "subdomain", "vhost", "remote_addr",
+                "fulladdr", "fullAddr", "link", "host");
+        // v6.11：官方字段换了名字时，遍历所有值找「像域名」的那个，
+        // 不再让卡片显示「连接地址：—」。
+        if (t.domain.length() == 0 && o != null) {
+            java.util.Iterator<String> it = o.keys();
+            while (it.hasNext()) {
+                String v = o.optString(it.next(), "");
+                if (looksDomain(v)) { t.domain = v; break; }
+            }
+        }
         t.conn = pick(o, "conn", "connections", "connectnum",
                 "connect_count", "connection");
         t.online = pick(o, "online", "state", "status", "isOnline");
@@ -283,6 +295,27 @@ public final class TunnelStore {
     public static long savedAt(Context c) { return sp(c).getLong("tunnelListAt", 0); }
 
     public static List<T> load(Context c) { return parse(raw(c)); }
+
+    /** v6.11：接口返回空/格式异常时保留上次缓存，绝不清空列表。 */
+    public static int saveIfNonEmpty(Context c, String json) {
+        java.util.List<T> l = parse(json);
+        if (l.isEmpty()) return load(c).size();
+        save(c, json);
+        return l.size();
+    }
+
+    private static boolean looksDomain(String v) {
+        if (v == null) return false;
+        String s = v.trim();
+        if (s.length() < 5 || s.length() > 160) return false;
+        if (s.indexOf(' ') >= 0 || s.indexOf('{') >= 0 || s.indexOf('}') >= 0
+                || s.indexOf('\n') >= 0 || s.indexOf('/') >= 0) return false;
+        if (s.indexOf('.') <= 0) return false;
+        if (s.matches("[0-9.]+")) return false;          // 纯 IP
+        if (s.startsWith("127.") || s.startsWith("192.168.")
+                || s.startsWith("10.")) return false;     // 内网地址不是连接地址
+        return true;
+    }
 
     /** 多选名字拼成官方 tunnel_names 参数。 */
     public static String namesParam(List<T> all, boolean[] picked) {

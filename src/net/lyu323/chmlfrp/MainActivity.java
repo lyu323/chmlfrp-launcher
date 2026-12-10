@@ -151,23 +151,59 @@ public class MainActivity extends Activity
     @Override public void onStart(int idx) {
         if (idx < 0 || idx >= data.tunnels.size()) return;
         final RefUI.Tunnel t = data.tunnels.get(idx);
+        // v6.11：点「启动」时如果本机还没配置，自动从官方拉一次再启动。
+        // 旧版只弹一句「还没有本机配置」就结束，用户根本启动不了隧道。
+        if (!t.running && Config.readCurrent(this0()).trim().length() == 0) {
+                    toast("正在从官方拉取配置…");
+        new Thread(new Runnable() {
+            public void run() {
+                String r;
+                try { r = BizApi.pullConfig(this0(), t.node, t.name); }
+                catch (Throwable e) { r = "拉取失败：" + e.getMessage(); }
+                final String out = r;
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        if (out.startsWith("已拉取") || out.startsWith("已生成")) {
+                            toast("配置已就绪，正在启动");
+                            launchTunnel(t);
+                        } else {
+                            confirm("无法启动", out
+                                    + " 可点 ⋮ →「拉取该节点配置」，或右上角 ＋ 新建配置。", null);
+                        }
+                    }
+                });
+            }
+        }).start();
+            return;
+        }
+        launchTunnel(t);
+    }
+
+    /** 真正发启停指令；配置已就绪后才调到这里。 */
+    private void launchTunnel(final RefUI.Tunnel t) {
         final boolean stopping = t.running;
         try {
             if (!bizStart(t)) return;
-            // v6.10：不再本地翻转 running。启停是异步的，状态由 Service
-            // 广播 / 下一次 loadData 按真实进程决定，避免「点了停止又变在线」。
-            toast(stopping ? "已发送停止指令" : "已发送启动指令");
+            toast(stopping ? "已发送停止指令" : "正在启动，稍后自动更新状态");
         } catch (Throwable ex) {
             toast("操作失败：" + ex.getMessage());
         }
         ui.refresh();
-        new android.os.Handler(android.os.Looper.getMainLooper())
-                .postDelayed(new Runnable() {
+        // v6.11：两轮重画，等 Service 真正起来 / 退出后再按真实进程显示状态
+        final android.os.Handler h =
+                new android.os.Handler(android.os.Looper.getMainLooper());
+        h.postDelayed(new Runnable() {
             public void run() {
                 try { loadData(); } catch (Throwable ignored) {}
                 if (ui != null) ui.refresh();
             }
         }, 1200);
+        h.postDelayed(new Runnable() {
+            public void run() {
+                try { loadData(); } catch (Throwable ignored) {}
+                if (ui != null) ui.refresh();
+            }
+        }, 4000);
     }
 
     @Override public void onRefresh() {
@@ -720,7 +756,8 @@ public class MainActivity extends Activity
                 RefUI.Tunnel t = new RefUI.Tunnel();
                 t.id = x.id; t.name = x.name; t.node = x.node;
                 t.type = x.type.length() > 0 ? x.type : "HTTP";
-                t.domain = x.domain.length() > 0 ? x.domain : x.conn;
+                t.domain = x.domain;
+                // v6.11：字段没解析出域名时，从原始响应里再找一次
                 if (t.domain.length() == 0) {
                     try {
                         org.json.JSONObject o = x.raw;
@@ -728,18 +765,14 @@ public class MainActivity extends Activity
                             java.util.Iterator<String> it = o.keys();
                             while (it.hasNext()) {
                                 String v = o.optString(it.next(), "");
-                                if (v.length() > 5 && v.length() < 160 && v.indexOf('.') > 0
-                                        && v.indexOf(' ') < 0 && !v.startsWith("{")) {
+                                if (v != null && v.length() > 5 && v.length() < 160
+                                        && v.indexOf('.') > 0 && v.indexOf(' ') < 0
+                                        && v.indexOf('{') < 0 && v.indexOf('/') < 0
+                                        && !v.matches("[0-9.]+")) {
                                     t.domain = v; break;
                                 }
                             }
                         }
-                    } catch (Throwable ignored) {}
-                }
-                if (t.domain.length() == 0) {
-                    try {
-                        String[] e = Config.endpoints(Config.readCurrent(this0()));
-                        if (e.length > 0) t.domain = e[0];
                     } catch (Throwable ignored) {}
                 }
                 // v6.10：t.running 只表示「本机 frpc 进程」，与官方在线状态无关
@@ -799,7 +832,7 @@ public class MainActivity extends Activity
         // v6.10：只有「启动」才需要本机配置。旧版停止也走守卫，
         // 配置为空时 toast + ui.showMenu(0,-1) 弹出一整张「隧道操作」菜单（图2）。
         if (!t.running) {         if (Config.readCurrent(this0()).trim().length() == 0) {
-            toast("还没有本机配置：点右上角 ＋ 新建，或先点刷新拉取官方配置");
+            toast("本机配置为空：正在自动从官方拉取，或点 ＋ 新建");
             return false;
         } }
         Intent s;

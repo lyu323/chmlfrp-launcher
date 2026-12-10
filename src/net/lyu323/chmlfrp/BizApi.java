@@ -118,9 +118,10 @@ public final class BizApi {
         int n = 0;
         try {
             String r = Net.request(Net.API + "tunnel", t, null);
-            TunnelStore.save(c, r);
-            n = TunnelStore.load(c).size();
+            // v6.11：接口空响应不覆盖缓存，避免刷新后「0 条 / 暂无隧道」
+            n = TunnelStore.saveIfNonEmpty(c, r);
             m.append("隧道 ").append(n).append(" 条");
+            if (n == 0) m.append("（接口未返回，已保留上次列表）");
         } catch (Exception e) { m.append("隧道拉取失败：").append(e.getMessage()); }
         try {
             Sign.User u = Sign.userInfo(t);
@@ -157,8 +158,18 @@ public final class BizApi {
         if (node == null || node.length() == 0) return "请先选节点";
         String body = Net.request(Net.configUrl(node, names), t, null);
         JSONObject o = new JSONObject(body);
-        if (o.optInt("code", -1) != 200) return "API：" + o.optString("msg", body);
+        JSONObject d = o.optJSONObject("data");
         String cfg = o.optString("data", "");
+        if (cfg.length() == 0 && d != null) {
+            cfg = d.optString("config", d.optString("data", d.optString("text", "")));
+            if (cfg.length() == 0) {
+                JSONObject d2 = d.optJSONObject("data");
+                if (d2 != null) cfg = d2.optString("config", d2.optString("data", ""));
+            }
+        }
+        boolean ok = "success".equalsIgnoreCase(o.optString("state", ""))
+                || o.optInt("code", -1) == 200 || cfg.length() > 0;
+        if (!ok) return "API：" + o.optString("msg", body);
         if (cfg.length() == 0) return "接口返回配置为空";
         Config.write(c, Config.DEFAULT, cfg);
         return "已拉取并保存 " + Config.proxyCount(cfg) + " 条隧道配置"; }
