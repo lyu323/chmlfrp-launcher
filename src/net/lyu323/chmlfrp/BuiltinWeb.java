@@ -175,6 +175,26 @@ public final class BuiltinWeb {
         saveState(c, false);
     }
 
+    /** 第十九步：落盘状态里「本应运行」但进程里已不在跑 → 前台服务自动拉回。 */
+    public static boolean shouldRun(Context c) {
+        String[] st = readState(c);
+        return st != null && "1".equals(st[0]);
+    }
+    public static synchronized boolean restart(Context c) {
+        String[] st = readState(c);
+        if (st == null) return false;
+        int p = 8080;
+        try { p = Integer.parseInt(st[1]); } catch (Throwable ignored) {}
+        appendLog(c, "检测到网站端口无响应，自动按上次状态重启 · 端口 " + p);
+        return start(c, p, st[2], st[3]);
+    }
+    public static boolean wakeHeld() { return wake != null && wake.isHeld(); }
+    public static boolean wifiHeld() { return wifi != null && wifi.isHeld(); }
+    public static String lockLine() {
+        return "唤醒锁 " + (wakeHeld() ? "已持有" : "未持有（靠电池白名单）")
+                + "  ·  Wi-Fi 锁 " + (wifiHeld() ? "已持有" : "未持有");
+    }
+
     public static synchronized boolean restore(Context c) {
         String[] st = readState(c);
         if (st == null || !"1".equals(st[0]) || running) return false;

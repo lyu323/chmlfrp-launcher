@@ -141,9 +141,11 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         try {
             sp = getSharedPreferences("chmlfrp", MODE_PRIVATE);
+            restoreCredentials();
             build();
             handleOAuth(getIntent());
             refreshInfo();
+            ensureLogin();
             afterLogin();
             applyHideRecentsSetting();
             h.post(tick);
@@ -170,6 +172,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onResume() {
         super.onResume();
+        try { restoreCredentials(); ensureLogin(); } catch (Throwable ignored) {}
         try { refreshInfo(); } catch (Throwable ignored) {}
         try { applyHideRecentsSetting(); } catch (Throwable ignored) {}
         try { if (setBoxV != null && sel == 5) renderSettings(); } catch (Throwable ignored) {}
@@ -188,6 +191,7 @@ public class MainActivity extends Activity {
                 boolean changed = syncLocalStates();
                 if (changed && sel == 0) renderTunnelCards();
                 if (stateV != null) stateV.setText(stateText());
+                try { ensureLogin(); } catch (Throwable ignored) {}
                 // 第十七步：服务明确判失败后自动复位，卡片回到「启动」，不再一直挂「重连中」
                 try {
                     boolean failed = FrpService.isFailed();
@@ -228,7 +232,7 @@ public class MainActivity extends Activity {
         dock.setOrientation(LinearLayout.HORIZONTAL);
         dock.setPadding(dp(6), dp(6), dp(6), dp(6));
         GradientDrawable dg = new GradientDrawable();
-        dg.setColor(0xEEFFFFFF); dg.setCornerRadius(dp(28)); dg.setStroke(1, 0x33FFFFFF);
+        dg.setColor(0xF8FFFFFF); dg.setCornerRadius(dp(28)); dg.setStroke(1, 0x33FFFFFF);
         dock.setBackground(dg); dock.setElevation(dp(6));
         for (int i = 0; i < 6; i++) {
             View t = tabItem(TABS[i], i);
@@ -402,7 +406,7 @@ public class MainActivity extends Activity {
         sv.setBackgroundColor(BG); sv.setVerticalScrollBarEnabled(false);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(16), dp(18), dp(16), dp(150));
+        box.setPadding(dp(16), dp(18), dp(16), dp(172));
         sv.addView(box, new ScrollView.LayoutParams(MATCH, WRAP));
         if (idx == 0) fillTunnelPage(box);
         else if (idx == 1) fillNodePage(box);
@@ -509,12 +513,13 @@ public class MainActivity extends Activity {
              .append(c.conn.length() > 0 ? c.conn : "0");
         card.addView(kv("本地地址", localFull.length() > 0 ? localFull : "—"), lp(0, 9));
         String stateLine = "官方 " + off + "  ·  本机 "
-                + (c.local.length() > 0 ? shortState(c.local) : (c.running ? "运行中" : "未运行"))
-                + (officialSyncAt.length() > 0 ? "  ·  " + officialSyncAt : "");
+                + (c.local.length() > 0 ? shortState(c.local) : (c.running ? "运行中" : "未运行"));
         card.addView(kv("状态", stateLine), lp(0, 4));
+        card.addView(sub("同步 " + (officialSyncAt.length() > 0 ? officialSyncAt : "—")
+                + "  ·  连接 " + (c.conn.length() > 0 ? c.conn : "0"), 10), lp(0, 3));
         String pb = probeBadge();
         if (c.running && pb.startsWith("⚠")) {
-            TextView pw = sub(pb + "  ·  " + probeMsg() + "  ·  点此重新校准", 11);
+            TextView pw = sub(pb + "  ·  点此重新校准", 11);
             pw.setTextColor(0xFFC05A76); pw.setSingleLine(false);
             pw.setPadding(dp(11), dp(9), dp(11), dp(9));
             GradientDrawable pg = new GradientDrawable();
@@ -524,6 +529,12 @@ public class MainActivity extends Activity {
                 @Override public void onClick(View v) { recalibrate(c); }
             });
             card.addView(pw, lp(0, 8));
+            if (probeMsg().length() > 0) {
+                TextView why = sub(probeMsg(), 10);
+                why.setSingleLine(false);
+                why.setTextColor(0xFFA77C88);
+                card.addView(why, lp(0, 3));
+            }
         }
         if ("本机运行中".equals(c.local) && !"在线".equals(off)) {
             TextView warn = sub("⚠  本机已启动，官方仍显示离线  ·  点此重新校准", 11);
@@ -2857,6 +2868,84 @@ public class MainActivity extends Activity {
                     }
                 }), lp(0, 9));
 
+        // ---------------------------------------------------------- 第十九步：登录态与凭据
+        setBoxV.addView(groupHead("登录态与凭据"), lp(0, 20));
+        setBoxV.addView(kv("当前状态", token().length() > 0
+                ? "已登录 · " + mask(token()) : "未登录"), lp(0, 4));
+        TextView vd = sub(CredVault.diag(this), 10);
+        vd.setSingleLine(false); setBoxV.addView(vd, lp(0, 4));
+        setBoxV.addView(kv("自动续期", "成功 " + CredVault.count(this, "renewOk")
+                + " 次  ·  失败 " + CredVault.count(this, "renewFail") + " 次"), lp(0, 4));
+        TextView vn = sub("上次：" + CredVault.lastNote(this), 10);
+        vn.setSingleLine(false); setBoxV.addView(vn, lp(0, 4));
+        setBoxV.addView(setSwitchRow("⟳", "保持登录（自动续期）",
+                "临近过期或接口报 401 时用 refresh_token 静默续期；网络失败绝不清登录态",
+                sp.getBoolean("keepLogin", true), new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        boolean on = !sp.getBoolean("keepLogin", true);
+                        sp.edit().putBoolean("keepLogin", on).commit();
+                        logEx("登录", "I", "保持登录 = " + on);
+                        renderSettings(); toast(on ? "已开启自动续期" : "已关闭自动续期");
+                    }
+                }), lp(0, 10));
+        LinearLayout lr = row(null);
+                lr.addView(btn("立即续期", true, new View.OnClickListener() {
+            @Override public void onClick(View v) { renewToken(true); }
+        }), lpw());
+        lr.addView(btn("重新授权", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { startOAuth(); }
+        }), lpw());
+
+        lr.addView(btn("重新拉数据", false, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                restoreCredentials(); afterLogin(); toast("已重新拉取官方数据");
+            }
+        }), lpw());
+        setBoxV.addView(lr, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        // ---------------------------------------------------------- 第十九步：后台保活 / ROM 适配
+        setBoxV.addView(groupHead("后台保活 · ROM 适配"), lp(0, 20));
+        setBoxV.addView(kv("系统", RomCompat.rom()), lp(0, 4));
+        setBoxV.addView(kv("电池优化", RomCompat.batteryLine(this)), lp(0, 4));
+        setBoxV.addView(kv("内核适配", kernelDiag()), lp(0, 4));
+        try {
+            android.content.SharedPreferences pp = getSharedPreferences("chmlfrp", MODE_PRIVATE);
+            setBoxV.addView(kv("锁与恢复", net.lyu323.chmlfrp.BuiltinWeb.lockLine()
+                    + "  ·  自动恢复 " + pp.getInt("autoRecover", 0) + " 次"), lp(0, 4));
+            setBoxV.addView(kv("本地探活", "本机 " + probeLocal()
+                    + "  ·  公网 " + probePublic()), lp(0, 4));
+            TextView pm = sub("探活：" + probeMsg(), 10);
+            pm.setSingleLine(false); setBoxV.addView(pm, lp(0, 3));
+        } catch (Throwable ignored) {}
+        TextView hint = sub(RomCompat.hint(), 10);
+        hint.setSingleLine(false); setBoxV.addView(hint, lp(0, 6));
+        LinearLayout br1 = row(null);
+        br1.addView(btn("一键放行电池", true, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                RomCompat.requestBattery(MainActivity.this);
+                toast("在系统弹窗里选「允许」");
+                logEx("保活", "I", "已请求电池优化白名单 · " + RomCompat.rom());
+            }
+        }), lpw());
+        br1.addView(btn("厂商自启动", false, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                boolean ok = RomCompat.openVendor(MainActivity.this);
+                toast(ok ? "已打开厂商后台设置" : "无法打开设置");
+                logEx("保活", "I", "打开厂商自启动设置 · " + (ok ? "成功" : "失败"));
+            }
+        }), lpw());
+        setBoxV.addView(br1, new LinearLayout.LayoutParams(MATCH, WRAP));
+        LinearLayout br2 = row(null);
+        br2.addView(btn("重新拉起网站", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { restartWebNow(); }
+        }), lpw());
+        br2.addView(btn("刷新诊断", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { renderSettings(); toast("已刷新"); }
+        }), lpw());
+        setBoxV.addView(br2, new LinearLayout.LayoutParams(MATCH, WRAP));
+        setBoxV.addView(sub("说明：前台服务 + 电池白名单 + 每 3 秒本地探活 + 连续失败自动重启；"
+                + "Manifest 未新增权限，国产 ROM 仍建议按上面提示手动锁定后台。", 10), lp(0, 8));
+
         setBoxV.addView(groupHead("\u5e94\u7528"), lp(0, 20));
         setBoxV.addView(setTextRow("\u2193", "\u68c0\u67e5\u66f4\u65b0",
                 "\u4ece GitHub Release \u83b7\u53d6\u6700\u65b0\u7248\u672c", "\u68c0\u67e5",
@@ -3172,8 +3261,8 @@ public class MainActivity extends Activity {
     private String webTruth() {
         if (!net.lyu323.chmlfrp.BuiltinWeb.isRunning()) return "○ 未运行";
         String p = probePublic(), l = probeLocal();
-        if ("404".equals(p)) return "⚠ 隧道在线但公网返回「页面不存在」";
-        if ("fail".equals(p)) return "⚠ 隧道在线但公网无响应";
+        if ("404".equals(p)) return "⚠ 公网返回「页面不存在」· 隧道未注册";
+        if ("fail".equals(p)) return "⚠ 隧道在线但公网探测未通过";
         if ("fail".equals(l)) return "⚠ 内置网站端口未响应";
         if ("ok".equals(p)) return "✓ 本地与公网均可访问";
         if ("stopped".equals(l)) return "● 运行中（未启用内置网站）";
@@ -3245,6 +3334,162 @@ public class MainActivity extends Activity {
                     .remove("activeTunnelMeta").putString("probePublic", "skip")
                     .putString("probeMsg", "隧道未运行").commit();
         } catch (Throwable ignored) {}
+    }
+
+    private long lastEnsureLogin = 0;
+
+    private String cpoToken() {
+        try { return getSharedPreferences("cpolar", MODE_PRIVATE).getString("token", ""); }
+        catch (Throwable t) { return ""; }
+    }
+    private long vaultLong(String s) {
+        try { return Long.parseLong(s); } catch (Throwable t) { return 0; }
+    }
+    /** 粘贴 / 导入长期令牌：明确清掉 OAuth 的 refresh 与过期时间，避免旧续期覆盖新令牌。 */
+    private void rememberLogin(String t, String src) {
+        try {
+            sp.edit().remove("oauthRefresh").remove("oauthExpiresAt")
+                    .putBoolean("vaultClearedByUser", false)
+                    .putString("loginSource", src).commit();
+            String cpo = src.indexOf("cpo") >= 0 ? t : cpoToken();
+            CredVault.save(this, t, "", cpo, src, 0);
+            CredVault.note(this, "凭据已写入保险箱 · " + src);
+            logEx("登录", "I", "凭据写入保险箱 · 来源 " + src + " · 长度 " + t.length());
+        } catch (Throwable ignored) {}
+    }
+    private void rememberCpo(String t) {
+        try {
+            sp.edit().putBoolean("vaultClearedByUser", false).commit();
+            CredVault.save(this, token(), sp.getString("oauthRefresh", ""), t, "cpo-authtoken",
+                    sp.getLong("oauthExpiresAt", 0));
+            CredVault.note(this, "Cpolar authtoken 已写入保险箱");
+        } catch (Throwable ignored) {}
+    }
+    private void onUserLogout() {
+        try {
+            sp.edit().putBoolean("vaultClearedByUser", true)
+                    .putLong("oauthExpiresAt", 0).putString("loginSource", "").commit();
+            CredVault.clear(this);
+            logEx("登录", "I", "用户主动退出登录 · 已清保险箱，不会自动恢复");
+        } catch (Throwable ignored) {}
+    }
+    /** 第十九步：版本升级 / Direct Boot 锁屏后，从 CE / DE / 文件三处恢复凭据。 */
+    private void restoreCredentials() {
+        try {
+            if (sp.getBoolean("vaultClearedByUser", false)) return;
+            String[] v = CredVault.restore(this);
+            if (v[0].length() == 0) return;
+            if (token().length() == 0) {
+                sp.edit().putString("token", v[0])
+                        .putString("oauthRefresh", v[1])
+                        .putLong("oauthExpiresAt", vaultLong(v[5]))
+                        .putString("loginSource", v[3]).commit();
+                getSharedPreferences("chmlfrp", MODE_PRIVATE).edit()
+                        .putString("token", v[0]).commit();
+                logEx("登录", "I", "已从保险箱恢复登录态 · 来源 " + v[3]
+                        + " · 版本升级/锁屏不再掉登录");
+                CredVault.note(this, "启动恢复登录态（保险箱）");
+            } else if (sp.getString("oauthRefresh", "").length() == 0 && v[1].length() > 0) {
+                // token 还在但 refresh 丢了（覆盖安装常见）：补回来
+                sp.edit().putString("oauthRefresh", v[1])
+                        .putLong("oauthExpiresAt", vaultLong(v[5])).commit();
+                logEx("登录", "I", "已补齐 refresh_token 与过期时间（保险箱）");
+            }
+            if (v[2].length() > 0) {
+                android.content.SharedPreferences cp = getSharedPreferences("cpolar", MODE_PRIVATE);
+                if (cp.getString("token", "").length() == 0)
+                    cp.edit().putString("token", v[2]).commit();
+            }
+        } catch (Throwable ignored) {}
+    }
+    /** 软校验：接口失败/超时绝不清登录态；只有临近过期才静默续期。 */
+    private void ensureLogin() {
+        long now = System.currentTimeMillis();
+        if (now - lastEnsureLogin < 300000) return;
+        lastEnsureLogin = now;
+        try {
+            restoreCredentials();
+            if (!sp.getBoolean("keepLogin", true)) return;
+                        String rt = sp.getString("oauthRefresh", "");
+            long exp = sp.getLong("oauthExpiresAt", 0);
+            if (rt.length() > 0 && exp == 0) {
+                exp = now + 3600000L;   // 服务端没给过期时间：保守按 1 小时
+                sp.edit().putLong("oauthExpiresAt", exp).commit();
+            }
+            if (rt.length() > 0 && now > exp - 300000L) renewToken(false);
+        } catch (Throwable ignored) {}
+    }
+        /** 用 refresh_token 静默换 access_token；失败只记日志，绝不清本地登录态。 */
+    private void renewToken(final boolean manual) {
+        final String rt = sp.getString("oauthRefresh", "");
+        if (rt.length() == 0) {
+            if (manual) toast("没有可续期的授权令牌（可粘贴长期令牌）");
+            return;
+        }
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    String r = Net.refreshAccess(rt);
+                    org.json.JSONObject o = new org.json.JSONObject(r);
+                    final String at = o.optString("access_token", "");
+                    final String rt2 = o.optString("refresh_token", rt);
+                    if (at.length() == 0) throw new IllegalStateException("响应无 access_token");
+                    long ei = o.optLong("expires_in", 3600);
+                    final long exp = System.currentTimeMillis() + (ei > 0 ? ei : 3600) * 1000L;
+                    runOnUiThread(new Runnable() { @Override public void run() {
+                        sp.edit().putString("token", at).putString("oauthRefresh", rt2)
+                                .putLong("oauthExpiresAt", exp)
+                                .putBoolean("vaultClearedByUser", false)
+                                .putString("loginSource", "oauth").commit();
+                        getSharedPreferences("chmlfrp", MODE_PRIVATE).edit()
+                                .putString("token", at).commit();
+                        CredVault.save(MainActivity.this, at, rt2, cpoToken(), "oauth", exp);
+                        CredVault.bump(MainActivity.this, "renewOk");
+                        CredVault.note(MainActivity.this, "自动续期成功 · 新令牌已写入保险箱");
+                        logEx("登录", "I", "OAuth 令牌静默续期成功 · 下次过期 "
+                                + new java.text.SimpleDateFormat("MM-dd HH:mm",
+                                        java.util.Locale.getDefault()).format(new java.util.Date(exp)));
+                        refreshInfo(); afterLogin();
+                        if (manual) toast("续期成功");
+                    }});
+                } catch (final Throwable e) {
+                    CredVault.bump(MainActivity.this, "renewFail");
+                    CredVault.note(MainActivity.this, "续期失败，保留本地登录态 · " + e.getMessage());
+                    runOnUiThread(new Runnable() { @Override public void run() {
+                        logEx("登录", "E", "续期失败但保留登录态：" + e.getMessage());
+                        if (manual) toast("续期失败（登录态保留）：" + e.getMessage());
+                        if (setBoxV != null && sel == 5) renderSettings();
+                    }});
+                }
+            }
+        }, "token-refresh").start();
+    }
+    /** 接口返回疑似未授权时触发一次静默续期，不清数据、不弹登录框。 */
+    private void maybeRenewOn401(Throwable e) {
+        String m = e == null ? "" : String.valueOf(e.getMessage());
+        String lo = m.toLowerCase();
+        if (lo.contains("401") || lo.contains("unauthorized") || lo.contains("token")
+                || m.contains("未授权") || m.contains("登录")) {
+            CredVault.note(this, "接口疑似未授权，触发静默续期（登录态保留）");
+            renewToken(false);
+        }
+    }
+
+    private String kernelDiag() {
+        try {
+            Kernel.Info ki = Kernel.probe(this);
+            return ki.version + " · " + ki.typeLabel() + " · " + (ki.toml ? "TOML/INI" : "INI")
+                    + " · " + (sp.getBoolean("setOfficialMode", false) ? "-u/-p" : "-c");
+        } catch (Throwable t) { return "内核探测中…"; }
+    }
+    private void restartWebNow() {
+        try {
+            boolean ok = net.lyu323.chmlfrp.BuiltinWeb.restart(this);
+            CredVault.note(this, "手动重新拉起内置网站 · " + (ok ? "成功" : "失败"));
+            logEx("网站", "I", "手动重新拉起内置网站 · " + (ok ? "成功" : "失败"));
+            toast(ok ? "已重新拉起内置网站" : "重新拉起失败");
+            renderTools();
+        } catch (Throwable t) { toast("失败：" + t.getMessage()); }
     }
 
     private String nowHms() {
@@ -3619,6 +3864,7 @@ public class MainActivity extends Activity {
         return t.substring(0, 4) + "\u2026" + t.substring(t.length() - 4);
     }
     private void logout() {
+        onUserLogout();
         sp.edit().remove("token").remove("oauthRefresh").remove("oauthState").remove("oauthVerifier").commit();
         getSharedPreferences("chmlfrp", MODE_PRIVATE).edit().remove("token").commit();
         getSharedPreferences("cpolar", MODE_PRIVATE).edit().remove("token").commit();
@@ -4121,6 +4367,7 @@ public class MainActivity extends Activity {
         return t.length() > 0 ? t : getSharedPreferences("chmlfrp", MODE_PRIVATE).getString("token", "");
     }
     private void saveLogin(String t) {
+        rememberLogin(t, "paste");
         sp.edit().putString("token", t).commit();
         getSharedPreferences("chmlfrp", MODE_PRIVATE).edit().putString("token", t).commit();
     }
@@ -4150,6 +4397,7 @@ public class MainActivity extends Activity {
                 } catch (final Throwable e) {
                     runOnUiThread(new Runnable() { @Override public void run() {
                         log("\u96a7\u9053\u5217\u8868\u62c9\u53d6\u5931\u8d25\uff1a" + e.getMessage());
+                        maybeRenewOn401(e);
                     } });
                 }
             }
@@ -4467,9 +4715,19 @@ public class MainActivity extends Activity {
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
                             if (at.length() == 0) { toast("\u6388\u6743\u5931\u8d25\uff1a\u672a\u62ff\u5230\u4ee4\u724c"); return; }
+                            long exp = 0;
+                            try {
+                                long ei = o.optLong("expires_in", 0);
+                                if (ei > 0) exp = System.currentTimeMillis() + ei * 1000L;
+                            } catch (Throwable ignored) {}
+                            if (exp <= 0) exp = System.currentTimeMillis() + 3600000L;
                             getSharedPreferences("chmlfrp", MODE_PRIVATE).edit().putString("token", at).commit();
                             sp.edit().putString("token", at).putString("oauthRefresh", rt)
+                                .putLong("oauthExpiresAt", exp).putString("loginSource", "oauth")
+                                .putBoolean("vaultClearedByUser", false)
                                 .remove("oauthState").remove("oauthVerifier").commit();
+                            CredVault.save(MainActivity.this, at, rt, cpoToken(), "oauth", exp);
+                            CredVault.note(MainActivity.this, "OAuth 登录成功 · 已写入保险箱");
                             dismissLogin(); refreshInfo(); afterLogin();
                             toast("OAuth \u767b\u5f55\u6210\u529f\uff0c\u4e0b\u6b21\u6253\u5f00\u65e0\u9700\u518d\u6388\u6743");
                         }

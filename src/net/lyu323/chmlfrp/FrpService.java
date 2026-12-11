@@ -988,7 +988,7 @@ public class FrpService extends Service {
         else if ("fail".equals(pl)) { badge = "⚠ 本地服务无响应"; diag = "内置网站端口未响应 /__launcher_ping"; }
         if (isFailed()) { badge = "✕ 启动失败"; diag = lastError; }
 
-        String ttl = (id.length() > 0 ? "#" + id + "  " : "") + name + "  ·  " + src;
+        String ttl = name + "  ·  " + src;
         String line = (badge.length() > 0 ? badge : ph)
                 + (isBusy() ? "  ·  已运行 " + guardUptime() : "");
         if (diag.length() == 0 && dom.length() > 0) line = line + "  ·  " + dom;
@@ -999,6 +999,7 @@ public class FrpService extends Service {
         String watchdog = p.getBoolean("watchdog", true)
                 ? "开启 · 上限 " + maxRestart(this) + " 次" : "关闭";
         StringBuilder big = new StringBuilder();
+        if (id.length() > 0) big.append("编号  #").append(id).append('\n');
         big.append("状态  ").append(badge.length() > 0 ? badge : ph);
         if (isBusy()) big.append("  ·  已运行 ").append(guardUptime());
         big.append('\n');
@@ -1062,51 +1063,143 @@ public class FrpService extends Service {
         SharedPreferences p = prefs(c);
         if (now - lastLocalProbeAt > 3000) {
             lastLocalProbeAt = now;
-            String v = net.lyu323.chmlfrp.BuiltinWeb.isRunning()
-                    ? httpPing("http://127.0.0.1:" + net.lyu323.chmlfrp.BuiltinWeb.port() + "/__launcher_ping", 1500)
+            boolean webOn = net.lyu323.chmlfrp.BuiltinWeb.isRunning();
+            String v = webOn
+                    ? rawPing("127.0.0.1", net.lyu323.chmlfrp.BuiltinWeb.port(), false, "/__launcher_ping", 1500)
                     : "STOPPED";
-            p.edit().putString("probeLocal",
-                    v.contains(net.lyu323.chmlfrp.BuiltinWeb.PING_BODY) ? "ok" : (v.equals("STOPPED") ? "stopped" : "fail"))
-                    .putLong("probeAt", now).commit();
+            String pl = v.contains(net.lyu323.chmlfrp.BuiltinWeb.PING_BODY) ? "ok" : (webOn ? "fail" : "stopped");
+            p.edit().putString("probeLocal", pl).putLong("probeAt", now).commit();
+            maybeRestartWeb(c, p, pl);
         }
         if (now - lastPublicProbeAt > 8000) {
             lastPublicProbeAt = now;
-            String dom = firstDomain(c);
+            String dom = cleanDom(firstDomain(c));
             String st = "skip", msg = "";
-            if (!isBusy()) { st = "skip"; msg = "隧道未运行，跳过公网探活"; }
+            if (!isBusy()) { msg = "隧道未运行，跳过公网探活"; }
             else if (dom.length() == 0 || !dom.contains(".")) {
                 msg = "该隧道没有公网域名（端口型或未返回 dorp）";
             } else if (!net.lyu323.chmlfrp.BuiltinWeb.isRunning()) {
-                st = "skip"; msg = "内置网站未启动，跳过公网探活";
+                msg = "内置网站未启动，跳过公网探活";
             } else {
-                String v = httpPing("http://" + dom + "/__launcher_ping", 3500);
-                if (v.contains(net.lyu323.chmlfrp.BuiltinWeb.PING_BODY)) { st = "ok"; msg = "公网可访问 · " + dom; }
-                else if (v.contains("页面不存在") || v.contains("Powered by ChmlFrp")) {
+                String[] hp = splitHostPort(dom, 80);
+                String host = hp[0];
+                int pt = 80;
+                try { pt = Integer.parseInt(hp[1]); } catch (Throwable ignored) {}
+                String v = rawPing(host, pt, false, "/__launcher_ping", 3500);
+                String v2 = "";
+                if (v.startsWith("ERR:") && !v.contains(net.lyu323.chmlfrp.BuiltinWeb.PING_BODY)) {
+                    // 节点可能强制 HTTPS：再试一次 443
+                    v2 = rawPing(host, 443, true, "/__launcher_ping", 3500);
+                }
+                String both = v + "\n" + v2;
+                if (both.contains(net.lyu323.chmlfrp.BuiltinWeb.PING_BODY)) {
+                    st = "ok"; msg = "公网可访问 · " + dom;
+                } else if (both.contains("页面不存在") || both.contains("Powered by ChmlFrp")) {
                     st = "404"; msg = "节点返回「页面不存在」· 隧道未注册 / 域名与配置不一致";
-                } else { st = "fail"; msg = "公网无响应 · " + (v.length() > 70 ? v.substring(0, 70) : v); }
+                } else if ((!v.startsWith("ERR:") && v.length() > 0)
+                        || (!v2.startsWith("ERR:") && v2.length() > 0 && v2.length() > 0)) {
+                    st = "404"; msg = "节点返回了其它页面 · 请求未转发到内置网站";
+                } else {
+                    st = "fail";
+                    msg = "探测超时或被拒 · " + shortPingErr(v.startsWith("ERR:") ? v : v2);
+                }
             }
             p.edit().putString("probePublic", st).putString("probeMsg", msg)
                     .putLong("probeAt", now).commit();
         }
     }
-    /** 返回响应正文（最多 4KB）或 ERR:xxx。绝不抛异常。 */
-    private static String httpPing(String url, int timeout) {
-        java.net.HttpURLConnection c = null;
+    /** 本地连续 2 次探不到、但落盘状态是「应运行」→ 自动把网站拉回来。 */
+        private static void maybeRestartWeb(Context c, SharedPreferences p, String pl) {
+        if ("fail".equals(pl) && net.lyu323.chmlfrp.BuiltinWeb.shouldRun(c)) {
+            int n = p.getInt("probeLocalFail", 0) + 1;
+            p.edit().putInt("probeLocalFail", n).commit();
+            if (n >= 2) {
+                boolean ok = net.lyu323.chmlfrp.BuiltinWeb.restart(c);
+                p.edit().putInt("probeLocalFail", 0)
+                        .putInt("autoRecover", p.getInt("autoRecover", 0) + 1)
+                        .putString("autoRecoverAt", new java.text.SimpleDateFormat("HH:mm:ss",
+                                java.util.Locale.getDefault()).format(new java.util.Date()))
+                        .commit();
+                append(c, "[网站] 本地探活连续 2 次无响应，已自动重启内置网站 · "
+                        + (ok ? "成功" : "失败"));
+            }
+        } else {
+            p.edit().putInt("probeLocalFail", 0).commit();
+        }
+    }
+
+    /** 去掉 http(s):// 与路径，只留 host[:port]。 */
+    private static String cleanDom(String d) {
+        if (d == null) return "";
+        d = d.trim();
+        int i = d.indexOf("://");
+        if (i >= 0) d = d.substring(i + 3);
+        i = d.indexOf('/');
+        if (i >= 0) d = d.substring(0, i);
+        return d.trim();
+    }
+    private static String[] splitHostPort(String d, int defPort) {
+        String h = d;
+        int p = defPort;
+        int c = d.lastIndexOf(':');
+        if (c > 0) {
+            try { p = Integer.parseInt(d.substring(c + 1)); h = d.substring(0, c); }
+            catch (Throwable ignored) {}
+        }
+        return new String[]{h, String.valueOf(p)};
+    }
+    /** 简短错误原因，不把几十行堆栈塞进通知。 */
+    private static String shortPingErr(String v) {
+        if (v == null) return "无响应";
+        String x = v.replace('\n', ' ').replace('\r', ' ').trim();
+        if (x.startsWith("ERR:")) x = x.substring(4);
+        if (x.contains("Cleartext")) return "系统明文限制（已改用裸 Socket 重试）";
+        if (x.contains("timeout") || x.contains("timed out")) return "连接超时";
+        return x.length() > 62 ? x.substring(0, 62) + "…" : (x.length() > 0 ? x : "无响应");
+    }
+
+    /**
+     * 第十九步：裸 Socket 发 HTTP/1.1，不经过 HttpURLConnection。
+     * targetSdk 35 默认禁止明文 HTTP，HttpURLConnection 会抛
+     * "Cleartext HTTP traffic to xxx not permitted"，把「能连上」误报成「公网无响应」。
+     * 原生 Socket 不受 NetworkSecurityPolicy 的明文检查，能真实探到节点返回的页面。
+     */
+    private static String rawPing(String host, int port, boolean tls,
+                                  String path, int timeout) {
+        java.net.Socket sk = null;
         try {
-            c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
-            c.setConnectTimeout(timeout); c.setReadTimeout(timeout);
-            c.setRequestMethod("GET");
-            c.setRequestProperty("User-Agent", "LauncherProbe/1.0");
-            c.setInstanceFollowRedirects(true);
-            java.io.InputStream is = c.getResponseCode() >= 400 ? c.getErrorStream() : c.getInputStream();
+            if (tls) {
+                javax.net.ssl.SSLSocket s = (javax.net.ssl.SSLSocket)
+                        javax.net.ssl.SSLSocketFactory.getDefault().createSocket();
+                s.connect(new java.net.InetSocketAddress(host, port), timeout);
+                s.setSoTimeout(timeout);
+                s.startHandshake();
+                sk = s;
+            } else {
+                sk = new java.net.Socket();
+                sk.connect(new java.net.InetSocketAddress(host, port), timeout);
+                sk.setSoTimeout(timeout);
+            }
+            String req = "GET " + path + " HTTP/1.1\r\n"
+                    + "Host: " + host + (port == 80 || port == 443 ? "" : ":" + port) + "\r\n"
+                    + "User-Agent: LauncherProbe/1.0\r\n"
+                    + "Accept: */*\r\nConnection: close\r\n\r\n";
+            sk.getOutputStream().write(req.getBytes("UTF-8"));
+            sk.getOutputStream().flush();
+            java.io.InputStream is = sk.getInputStream();
             java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
-            byte[] buf = new byte[1024]; int n, total = 0;
-            while ((n = is.read(buf)) > 0 && total < 4096) { bos.write(buf, 0, n); total += n; }
-            is.close();
+            byte[] buf = new byte[1024];
+            int n, total = 0;
+            while (total < 4096 && (n = is.read(buf)) > 0) {
+                bos.write(buf, 0, n); total += n;
+            }
             return new String(bos.toByteArray(), "UTF-8");
         } catch (Throwable t) {
-            return "ERR:" + (t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage());
-        } finally { if (c != null) try { c.disconnect(); } catch (Throwable ignored) {} }
+            String m = t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
+            return "ERR:" + m;
+        } finally {
+            if (sk != null) try { sk.close(); } catch (Throwable ignored) {}
+        }
     }
     // ============================================================ 第十八步结束
 
