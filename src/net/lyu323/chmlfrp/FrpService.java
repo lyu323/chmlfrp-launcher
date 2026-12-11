@@ -49,6 +49,11 @@ public class FrpService extends Service {
     public static final String EXTRA_FORCE_RESTART = "forceRestart";
     public static final String EXTRA_UTOKEN = "utoken";
     public static final String EXTRA_PID = "pid";
+    /** 第十五步：内置网站的常驻前台服务动作（复用已声明组件，不加 Manifest 组件）。 */
+    public static final String ACTION_WEB_START = "WEB_START";
+    public static final String ACTION_WEB_STOP = "WEB_STOP";
+    public static final String ACTION_WEB_RELOAD = "WEB_RELOAD";
+
     /** 第十四步：不同节点的隧道各一份官方配置，服务内并行多个 frpc 进程。 */
     public static final String EXTRA_EXTRA_CONFIGS = "extraConfigs";
     private static final java.util.List<String> extraCfgPaths =
@@ -114,6 +119,37 @@ public class FrpService extends Service {
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? "" : intent.getAction();
 
+        // 进程被回收后 START_STICKY 重启：按落盘状态恢复内置网站，不误拉隧道
+        if (intent == null && net.lyu323.chmlfrp.BuiltinWeb.restore(this)) {
+            try { startForeground(1, buildNotification()); } catch (Throwable ignored) {}
+            return START_STICKY;
+        }
+        if (ACTION_WEB_START.equals(action)) {
+            net.lyu323.chmlfrp.BuiltinWeb.attach(this);
+            int p = intent.getIntExtra("webPort", 8080);
+            String t = intent.getStringExtra("webTitle");
+            String bd = intent.getStringExtra("webBound");
+            boolean ok = net.lyu323.chmlfrp.BuiltinWeb.start(this, p, t, bd);
+            try { startForeground(1, buildNotification()); } catch (Throwable ignored) {}
+            append(this, "[网站] 前台服务 " + (ok ? "已拉起" : "启动失败") + " · 端口 " + p);
+            return START_STICKY;
+        }
+        if (ACTION_WEB_STOP.equals(action)) {
+            net.lyu323.chmlfrp.BuiltinWeb.stop(this);
+            append(this, "[网站] 已停止内置网站");
+            if (!(running || waiting)) {
+                try { stopForeground(true); } catch (Throwable ignored) {}
+                stopSelf();
+            } else {
+                try { startForeground(1, buildNotification()); } catch (Throwable ignored) {}
+            }
+            return START_NOT_STICKY;
+        }
+        if (ACTION_WEB_RELOAD.equals(action)) {
+            try { startForeground(1, buildNotification()); } catch (Throwable ignored) {}
+            return START_NOT_STICKY;
+        }
+
         if (ACTION_STOP.equals(action)) {
             epoch++;
             userStopped = true;
@@ -121,6 +157,11 @@ public class FrpService extends Service {
             prefs(this).edit().putBoolean("serviceKilled", false).commit();
             stopTunnel();
             Traffic.finish(this);
+            if (net.lyu323.chmlfrp.BuiltinWeb.isRunning()) {
+                try { startForeground(1, buildNotification()); } catch (Throwable ignored) {}
+                append(this, "[网站] 隧道已停，内置网站保持运行");
+                return START_NOT_STICKY;
+            }
             stopForeground(true);
             // v2.7：保留一条可点的「待机通知」，不打开 App 也能再次运行
             showIdleNotification();
@@ -822,6 +863,8 @@ public class FrpService extends Service {
 
         String title = "ChmlFrp · " + state
                 + (proxyCount > 1 ? " · " + proxyCount + " 条隧道" : "");
+        final boolean onlyWeb = !(running || waiting) && net.lyu323.chmlfrp.BuiltinWeb.isRunning();
+        if (onlyWeb) title = "内置网站 · ● 运行中 · 端口 " + net.lyu323.chmlfrp.BuiltinWeb.port();
         String line;
         if ("addr".equals(collapsed)) {
             line = host.length() > 0 ? host : "↑ " + up + "  ↓ " + down;
@@ -833,6 +876,9 @@ public class FrpService extends Service {
             line = (name.length() > 0 ? name + " · " : "")
                     + "↑ " + up + "  ↓ " + down;
         }
+
+        if (onlyWeb) line = "http://127.0.0.1:" + net.lyu323.chmlfrp.BuiltinWeb.port()
+                + " · 访问 " + net.lyu323.chmlfrp.BuiltinWeb.hits() + " 次";
 
         Notification.Builder b;
         if (Build.VERSION.SDK_INT >= 26) b = new Notification.Builder(this, "frp");
@@ -912,6 +958,11 @@ public class FrpService extends Service {
             if (f && NotifyFields.has(fields, "total"))
                 big.append("累计  ↑ ").append(Units.bytes(tot[1], binary))
                    .append("   ↓ ").append(Units.bytes(tot[0], binary)).append('\n');
+        }
+        if (net.lyu323.chmlfrp.BuiltinWeb.isRunning()) {
+            big.append("\n\n内置网站  ● 运行中 · 端口 ").append(net.lyu323.chmlfrp.BuiltinWeb.port())
+               .append(" · 访问 ").append(net.lyu323.chmlfrp.BuiltinWeb.hits()).append(" 次")
+               .append("\n地址  http://127.0.0.1:").append(net.lyu323.chmlfrp.BuiltinWeb.port());
         }
         if (!Traffic.available) big.append("\n设备不支持 UID 流量统计");
         big.append("\n\n点此返回启动器 · 下方按钮可直接启停 / 复制 / 看日志");

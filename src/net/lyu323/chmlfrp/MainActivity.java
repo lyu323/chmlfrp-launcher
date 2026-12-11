@@ -93,14 +93,13 @@ public class MainActivity extends Activity {
     private boolean autoBootDone = false;
     // 第十四步：功能页 / 内置网站 / 绑定隧道
     private LinearLayout toolsBoxV;
-    private TextView webStateV, webHitV, bindInfoV;
+    private TextView webStateV, webHitV, bindInfoV, webSourceV;
     private EditText webPortV, webTitleV;
-    private java.net.ServerSocket webSock;
-    private Thread webThread;
-    private volatile boolean webRunning = false;
-    private volatile int webPort = 8080, webHits = 0;
-    private String webTitle = "", webLastPath = "", webLastTime = "";
+    private int webPort = 8080;
+    private String webTitle = "";
     private org.json.JSONObject webBound = null;
+    private static final int REQ_WEB_HTML = 1001;
+    private PopupWindow bindPopup;
     private TextView accV, cfgV, stateV, nodeCountV, darkToastV;
     private EditText searchV;
     private String filter = "";
@@ -154,14 +153,20 @@ public class MainActivity extends Activity {
         super.onNewIntent(i); setIntent(i);
         try { handleOAuth(i); refreshInfo(); afterLogin(); } catch (Throwable ignored) {}
     }
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == REQ_WEB_HTML && res == RESULT_OK && data != null && data.getData() != null)
+            importWebHtml(data.getData());
+    }
     @Override protected void onResume() {
         super.onResume();
         try { refreshInfo(); } catch (Throwable ignored) {}
         try { if (setBoxV != null && sel == 5) renderSettings(); } catch (Throwable ignored) {}
+        try { if (toolsBoxV != null && sel == 3) renderTools(); } catch (Throwable ignored) {}
     }
     @Override protected void onDestroy() {
         alive = false; h.removeCallbacksAndMessages(null);
-        try { stopWeb(); } catch (Throwable ignored) {}
+        // 内置网站由前台服务持有，Activity 销毁不停止；只有用户点「停止」才停
         super.onDestroy();
     }
 
@@ -464,6 +469,16 @@ public class MainActivity extends Activity {
 
         card.addView(head, new LinearLayout.LayoutParams(MATCH, WRAP));
         card.addView(hair(12));
+
+        // 第十五步：每条隧道都显示本地地址与端口、ID / 协议 / 连接数（真值，取不到写 —）
+        String localFull = c.extra.length() > 0 ? c.extra.split("  \u00b7")[0].trim() : "";
+        StringBuilder meta = new StringBuilder();
+        if (c.id.length() > 0) meta.append("#").append(c.id);
+        if (c.type.length() > 0) meta.append(meta.length() > 0 ? "  \u00b7  " : "").append(c.type.toUpperCase());
+        meta.append(meta.length() > 0 ? "  \u00b7  " : "").append("\u8fde\u63a5 ")
+             .append(c.conn.length() > 0 ? c.conn : "0");
+        card.addView(kv("\u672c\u5730\u5730\u5740", localFull.length() > 0 ? localFull : "\u2014"), lp(0, 9));
+        card.addView(kv("\u96a7\u9053\u4fe1\u606f", meta.toString()), lp(0, 4));
 
         // 节点：参考图里是一句「节点：xxx」
         if (c.node.length() > 0)
@@ -1924,14 +1939,16 @@ public class MainActivity extends Activity {
             webTitle = sp.getString("webTitle", "我的内置网站");
             String bj = sp.getString("webBound", "");
             webBound = bj.length() > 0 ? new org.json.JSONObject(bj) : null;
+            if (net.lyu323.chmlfrp.BuiltinWeb.isRunning()) webPort = net.lyu323.chmlfrp.BuiltinWeb.port();
         } catch (Throwable ignored) {}
+        final boolean run = net.lyu323.chmlfrp.BuiltinWeb.isRunning();
 
         TextView h1 = title("内置网站", 14, true); h1.setTextColor(ACCENT);
         toolsBoxV.addView(h1, lp(0, 16));
         LinearLayout c1 = card(null);
         LinearLayout sr = row(null); sr.setGravity(Gravity.CENTER_VERTICAL);
-        webStateV = title(webRunning ? "● 运行中" : "○ 未运行", 14, true);
-        webStateV.setTextColor(webRunning ? 0xFF3E9B6C : MUTED);
+        webStateV = title(run ? "● 运行中（前台服务常驻）" : "○ 未运行", 14, true);
+        webStateV.setTextColor(run ? 0xFF3E9B6C : MUTED);
         sr.addView(webStateV, new LinearLayout.LayoutParams(0, WRAP, 1));
         sr.addView(sub("端口 " + webPort, 12), new LinearLayout.LayoutParams(WRAP, WRAP));
         c1.addView(sr, new LinearLayout.LayoutParams(MATCH, WRAP));
@@ -1954,7 +1971,7 @@ public class MainActivity extends Activity {
         c1.addView(webTitleV, new LinearLayout.LayoutParams(MATCH, WRAP));
 
         LinearLayout br = row(null);
-        br.addView(btn(webRunning ? "停止" : "启动", true, new View.OnClickListener() {
+        br.addView(btn(run ? "停止" : "启动", true, new View.OnClickListener() {
             @Override public void onClick(View v) { toggleWeb(); }
         }), lpw());
         br.addView(btn("打开", false, new View.OnClickListener() {
@@ -1964,17 +1981,52 @@ public class MainActivity extends Activity {
             @Override public void onClick(View v) { copy("http://127.0.0.1:" + webPort); toast("已复制"); }
         }), lpw());
         c1.addView(br, new LinearLayout.LayoutParams(MATCH, WRAP));
+        LinearLayout br0 = row(null);
+        br0.addView(btn("刷新状态", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { renderTools(); toast("已刷新"); }
+        }), lpw());
+        c1.addView(br0, new LinearLayout.LayoutParams(MATCH, WRAP));
         c1.addView(hair(8));
         c1.addView(kv("本机地址", "http://127.0.0.1:" + webPort));
-        String lan = lanIp();
+        String lan = net.lyu323.chmlfrp.BuiltinWeb.lanIp();
         c1.addView(kv("局域网地址", lan.length() > 0 ? "http://" + lan + ":" + webPort : "未连接网络"));
         c1.addView(hair(8));
-        webHitV = sub("访问 " + webHits + " 次 · 最近 "
-                + (webLastPath.length() > 0 ? webLastPath : "—") + " " + webLastTime, 11);
+        webHitV = sub("访问 " + net.lyu323.chmlfrp.BuiltinWeb.hits() + " 次 · 最近 "
+                + (net.lyu323.chmlfrp.BuiltinWeb.lastPath().length() > 0 ? net.lyu323.chmlfrp.BuiltinWeb.lastPath() : "—")
+                + " " + net.lyu323.chmlfrp.BuiltinWeb.lastTime(), 11);
         c1.addView(webHitV, lp(0, 6));
-        c1.addView(sub("页面由启动器内置，不依赖外部服务器；端口可自定义，绑定隧道后自动对齐隧道本地端口。", 10), lp(0, 10));
+        c1.addView(sub("网站跑在前台服务里，切后台 / 锁屏仍可访问；通知栏会显示运行状态。", 10), lp(0, 10));
         toolsBoxV.addView(c1, lp(0, 10));
 
+        // ---------------------------------------------------------- 网站内容：可编辑 / 可上传 / 可恢复
+        TextView hc = title("网站内容", 14, true); hc.setTextColor(ACCENT);
+        toolsBoxV.addView(hc, lp(0, 20));
+        LinearLayout cc = card(null);
+        webSourceV = title("当前：" + webSourceText(), 12, false);
+        webSourceV.setSingleLine(false);
+        cc.addView(webSourceV, lp(0, 0));
+        cc.addView(hair(10));
+        LinearLayout cr1 = row(null);
+        cr1.addView(btn("编辑内容", true, new View.OnClickListener() {
+            @Override public void onClick(View v) { editWebHtml(); }
+        }), lpw());
+        cr1.addView(btn("上传 HTML", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { pickWebHtml(); }
+        }), lpw());
+        cc.addView(cr1, new LinearLayout.LayoutParams(MATCH, WRAP));
+        LinearLayout cr2 = row(null);
+        cr2.addView(btn("恢复默认", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { resetWebHtml(); }
+        }), lpw());
+        cr2.addView(btn("查看源码", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { viewWebHtml(); }
+        }), lpw());
+        cc.addView(cr2, new LinearLayout.LayoutParams(MATCH, WRAP));
+        cc.addView(sub("支持在线改 HTML，或从文件管理器上传自己的 .html；内容保存在本机，重启 App 不丢。\n"
+                + "页面里可用 {{TITLE}} {{PORT}} {{HITS}} {{LASTPATH}} {{TIME}} {{LAN}} {{BOUND}} 占位符显示真值。", 10), lp(0, 10));
+        toolsBoxV.addView(cc, lp(0, 10));
+
+        // ---------------------------------------------------------- 绑定隧道（测试）
         TextView h2 = title("绑定隧道（测试）", 14, true); h2.setTextColor(ACCENT);
         toolsBoxV.addView(h2, lp(0, 20));
         LinearLayout c2 = card(null);
@@ -1983,9 +2035,11 @@ public class MainActivity extends Activity {
         c2.addView(bindInfoV, lp(0, 0));
         c2.addView(hair(10));
         LinearLayout br2 = row(null);
-        br2.addView(btn("选择隧道", true, new View.OnClickListener() {
-            @Override public void onClick(View v) { pickBindTunnel(); }
-        }), lpw());
+        final View pick = btn("选择隧道", true, null);
+        pick.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { pickBindTunnel(pick); }
+        });
+        br2.addView(pick, lpw());
         br2.addView(btn("解绑", false, new View.OnClickListener() {
             @Override public void onClick(View v) { unbindTunnel(); }
         }), lpw());
@@ -2008,16 +2062,14 @@ public class MainActivity extends Activity {
         return g;
     }
 
-    // ---------------------------------------------------------------- 内置 HTTP 网站（真实 ServerSocket）
+    // ---------------------------------------------------------------- 内置网站：交给前台服务
+    private String webSourceText() {
+        if (!net.lyu323.chmlfrp.BuiltinWeb.hasCustom(this)) return "内置默认页";
+        return "自定义 HTML · " + net.lyu323.chmlfrp.BuiltinWeb.loadHtml(this).length() + " 字符";
+    }
     private void toggleWeb() {
-        if (webRunning) {
-            int old = webPort;
-            stopWeb();
-            logEx("网站", "I", "已停止内置网站 · 端口 " + old + " · 累计访问 " + webHits + " 次");
-        } else {
-            int p = readWebPort();
-            if (p > 0) startWeb(p, true);
-        }
+        if (net.lyu323.chmlfrp.BuiltinWeb.isRunning()) { stopWeb(); }
+        else { int p = readWebPort(); if (p > 0) startWeb(p, true); }
         renderTools();
     }
     private int readWebPort() {
@@ -2029,135 +2081,117 @@ public class MainActivity extends Activity {
         webPort = p;
         return p;
     }
+    /** 不再在 Activity 里开 ServerSocket：交给已声明的前台服务，退后台也不掉。 */
     private void startWeb(int port, boolean logIt) {
         if (port < 1) return;
-        stopWeb();
+        sp.edit().putInt("webPort", port).putString("webTitle", webTitle).commit();
+        webPort = port;
         try {
-            webSock = new java.net.ServerSocket(port, 50);
-            webRunning = true;
-            webHits = 0; webLastPath = ""; webLastTime = "";
-            webThread = new Thread(new Runnable() {
-                @Override public void run() { webLoop(); }
-            }, "builtin-web");
-            webThread.setDaemon(true);
-            webThread.start();
-            if (logIt) logEx("网站", "I", "已启动内置网站 · 端口 " + port
-                    + " · 标题 " + webTitle
-                    + " · 本机 http://127.0.0.1:" + port
-                    + " · 局域网 " + (lanIp().length() > 0 ? "http://" + lanIp() + ":" + port : "未连接")
+            Intent sv = new Intent(this, FrpService.class)
+                .setAction(FrpService.ACTION_WEB_START)
+                .putExtra("webPort", port)
+                .putExtra("webTitle", webTitle)
+                .putExtra("webBound", bindSummary());
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(sv); else startService(sv);
+            if (logIt) logEx("网站", "I", "请求启动内置网站（前台服务常驻）· 端口 " + port
+                    + " · 标题 " + webTitle + " · 内容 " + webSourceText()
                     + " · 绑定 " + bindSummary());
         } catch (Throwable t) {
-            webRunning = false;
             toast("启动失败：" + t.getMessage());
             logEx("网站", "E", "启动失败 · 端口 " + port + " · " + t.getMessage());
         }
+        h.postDelayed(new Runnable() { @Override public void run() { renderTools(); } }, 500);
     }
     private void stopWeb() {
-        webRunning = false;
-        try { if (webSock != null) { webSock.close(); webSock = null; } } catch (Throwable ignored) {}
-        try { if (webThread != null) webThread.interrupt(); } catch (Throwable ignored) {}
-        webThread = null;
+        int hits = net.lyu323.chmlfrp.BuiltinWeb.hits();
+        try { startService(new Intent(this, FrpService.class).setAction(FrpService.ACTION_WEB_STOP)); }
+        catch (Throwable t) { toast("停止失败：" + t.getMessage()); }
+        logEx("网站", "I", "请求停止内置网站 · 端口 " + webPort + " · 累计访问 " + hits + " 次");
+        h.postDelayed(new Runnable() { @Override public void run() { renderTools(); } }, 400);
     }
-    private void webLoop() {
-        while (webRunning && webSock != null) {
-            try {
-                final java.net.Socket so = webSock.accept();
-                Thread t = new Thread(new Runnable() {
-                    @Override public void run() { handleWeb(so); }
-                }, "web-req");
-                t.setDaemon(true); t.start();
-            } catch (Throwable t) {
-                if (!webRunning) break;
-                try { Thread.sleep(200); } catch (Exception ignored) {}
-            }
-        }
-    }
-    private void handleWeb(java.net.Socket so) {
-        try {
-            so.setSoTimeout(4000);
-            java.io.BufferedReader r = new java.io.BufferedReader(
-                    new java.io.InputStreamReader(so.getInputStream(), "UTF-8"));
-            String line = r.readLine();
-            String path = "/";
-            if (line != null && line.length() > 0) {
-                String[] parts = line.split(" ");
-                if (parts.length > 1) path = parts[1];
-            }
-            String hh;
-            while ((hh = r.readLine()) != null && hh.length() > 0) {}
-            webHits++;
-            webLastPath = path;
-            webLastTime = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
-                    .format(new java.util.Date());
-            String ctype, body;
-            if (path.startsWith("/__api/info")) {
-                ctype = "application/json; charset=utf-8";
-                body = "{\"port\":" + webPort + ",\"hits\":" + webHits
-                     + ",\"title\":\"" + escJson(webTitle) + "\",\"bound\":\""
-                     + escJson(bindSummary()) + "\"}";
-            } else {
-                ctype = "text/html; charset=utf-8";
-                body = webHtml();
-            }
-            byte[] data = body.getBytes("UTF-8");
-            java.io.OutputStream os = so.getOutputStream();
-            os.write(("HTTP/1.1 200 OK\r\nContent-Type: " + ctype
-                    + "\r\nContent-Length: " + data.length
-                    + "\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n").getBytes("UTF-8"));
-            os.write(data); os.flush();
-            logEx("网站", "I", "访问 " + path + " · 第 " + webHits + " 次 · 来自 "
-                    + so.getInetAddress().getHostAddress());
-            runOnUiThread(new Runnable() {
-                @Override public void run() {
-                    if (webHitV != null) webHitV.setText("访问 " + webHits + " 次 · 最近 "
-                            + webLastPath + " " + webLastTime);
-                }
-            });
-        } catch (Throwable ignored) {
-        } finally { try { so.close(); } catch (Throwable ignored) {} }
-    }
-    private String escJson(String s) {
-        return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ");
-    }
-    private String escHtml(String s) {
-        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-                .replace("\"", "&quot;");
-    }
-    private String webHtml() {
-        return "<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">"
-            + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-            + "<title>" + escHtml(webTitle) + "</title><style>"
-            + "body{margin:0;background:#FDF3F5;color:#2E2429;font-family:system-ui,sans-serif;padding:28px;}"
-            + ".card{background:#fff;border:1px solid #F0E1E6;border-radius:18px;padding:22px;max-width:560px;margin:0 auto;}"
-            + "h1{color:#B8657C;font-size:22px;margin:0 0 10px;}p{font-size:14px;line-height:1.8;}"
-            + ".k{color:#8E7D84;}.v{font-weight:600;}a{color:#B8657C;}"
-            + "</style></head><body><div class=\"card\">"
-            + "<h1>" + escHtml(webTitle) + "</h1>"
-            + "<p>这是启动器内置的本地网站，由 App 直接提供，不需要外部服务器。</p>"
-            + "<p><span class=\"k\">监听端口：</span><span class=\"v\">" + webPort + "</span></p>"
-            + "<p><span class=\"k\">访问次数：</span><span class=\"v\">" + webHits + "</span></p>"
-            + "<p><span class=\"k\">绑定隧道：</span><span class=\"v\">" + escHtml(bindSummary()) + "</span></p>"
-            + "<p><span class=\"k\">本机地址：</span><span class=\"v\">http://127.0.0.1:" + webPort + "</span></p>"
-            + "<p><a href=\"/__api/info\">/__api/info（JSON）</a></p>"
-            + "</div></body></html>";
-    }
-    private String lanIp() {
-        try {
-            java.util.Enumeration<java.net.NetworkInterface> ns = java.net.NetworkInterface.getNetworkInterfaces();
-            while (ns.hasMoreElements()) {
-                java.net.NetworkInterface ni = ns.nextElement();
-                java.util.Enumeration<java.net.InetAddress> as = ni.getInetAddresses();
-                while (as.hasMoreElements()) {
-                    java.net.InetAddress a = as.nextElement();
-                    if (!a.isLoopbackAddress() && a instanceof java.net.Inet4Address)
-                        return a.getHostAddress();
-                }
-            }
-        } catch (Throwable ignored) {}
-        return "";
+    /** 让前台服务重建通知（标题/访问数），不动 ServerSocket。 */
+    private void reloadWebNotify() {
+        try { startService(new Intent(this, FrpService.class).setAction(FrpService.ACTION_WEB_RELOAD)); }
+        catch (Throwable ignored) {}
     }
 
-    // ---------------------------------------------------------------- 绑定隧道（测试）：真读官方字段 + 自动改端口
+    // ---------------------------------------------------------------- 内容编辑 / 上传 / 恢复
+    private void editWebHtml() {
+        final EditText et = new EditText(this);
+        et.setText(net.lyu323.chmlfrp.BuiltinWeb.loadHtml(this));
+        et.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        et.setTypeface(android.graphics.Typeface.MONOSPACE);
+        et.setTextSize(12); et.setTextColor(TEXT);
+        et.setPadding(dp(10), dp(10), dp(10), dp(10));
+        et.setGravity(Gravity.TOP);
+        et.setBackground(editBg());
+        ScrollView sv = new ScrollView(this);
+        sv.addView(et, new ScrollView.LayoutParams(MATCH, WRAP));
+        sv.setPadding(dp(10), dp(6), dp(10), dp(6));
+        new AlertDialog.Builder(MainActivity.this).setTitle("编辑网站内容")
+            .setMessage("直接改 HTML；可用 {{TITLE}} {{PORT}} {{HITS}} {{LAN}} {{BOUND}} 占位符。")
+            .setView(sv)
+            .setPositiveButton("保存", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) {
+                    String html = et.getText().toString();
+                    if (net.lyu323.chmlfrp.BuiltinWeb.saveHtml(MainActivity.this, html)) {
+                        logEx("网站", "I", "编辑并保存网站内容 · " + html.length() + " 字符");
+                        toast("已保存，刷新页面即可生效");
+                    } else toast("内容为空，未保存");
+                    renderTools();
+                }
+            }).setNegativeButton("取消", null).show();
+    }
+    private void pickWebHtml() {
+        try {
+            Intent it = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            it.addCategory(Intent.CATEGORY_OPENABLE);
+            it.setType("*/*");
+            it.putExtra(Intent.EXTRA_MIME_TYPES,
+                    new String[]{"text/html", "text/plain", "application/octet-stream"});
+            startActivityForResult(it, REQ_WEB_HTML);
+        } catch (Throwable t) {
+            try {
+                Intent it2 = new Intent(Intent.ACTION_GET_CONTENT);
+                it2.addCategory(Intent.CATEGORY_OPENABLE); it2.setType("*/*");
+                startActivityForResult(it2, REQ_WEB_HTML);
+            } catch (Throwable e) { toast("无法打开文件管理器：" + e.getMessage()); }
+        }
+    }
+    private void importWebHtml(Uri uri) {
+        try {
+            java.io.InputStream is = getContentResolver().openInputStream(uri);
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[4096]; int n;
+            while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+            is.close();
+            String html = new String(bos.toByteArray(), "UTF-8");
+            String nm = uri.getLastPathSegment() == null ? "上传文件" : uri.getLastPathSegment();
+            if (net.lyu323.chmlfrp.BuiltinWeb.saveHtml(this, html)) {
+                logEx("网站", "I", "上传网站内容 · 文件 " + nm + " · " + html.length() + " 字符");
+                toast("已导入 " + nm);
+            } else toast("文件内容为空或不兼容");
+        } catch (Throwable t) {
+            toast("导入失败：" + t.getMessage());
+            logEx("网站", "E", "导入网站内容失败 · " + t.getMessage());
+        }
+        renderTools();
+    }
+    private void resetWebHtml() {
+        net.lyu323.chmlfrp.BuiltinWeb.resetHtml(this);
+        logEx("网站", "I", "网站内容已恢复内置默认页 · 端口 " + webPort);
+        toast("已恢复默认页");
+        renderTools();
+    }
+    private void viewWebHtml() {
+        String html = net.lyu323.chmlfrp.BuiltinWeb.loadHtml(this);
+        if (html.length() > 2600) html = html.substring(0, 2600) + "\n…（仅显示前 2600 字符）";
+        new AlertDialog.Builder(MainActivity.this).setTitle("当前网站源码")
+            .setMessage(html).setPositiveButton("关闭", null).show();
+    }
+
+    // ---------------------------------------------------------------- 绑定隧道（测试）
     private String bindSummary() {
         if (webBound == null) return "未绑定";
         return webBound.optString("name", "?") + " · " + webBound.optString("node", "?")
@@ -2165,23 +2199,97 @@ public class MainActivity extends Activity {
              + " · 本地 " + webBound.optString("local", "?")
              + " · 公网 " + webBound.optString("domain", "—");
     }
-    private void pickBindTunnel() {
+
+    /** 图1 那种系统方角列表换成：圆角粉白浮层 + 每项一张信息卡，可上下滑动。 */
+    private void pickBindTunnel(View anchor) {
         final java.util.List<Card> list = new java.util.ArrayList<Card>();
         for (int i = 0; i < cards.size(); i++)
             if (cards.get(i).name.length() > 0) list.add(cards.get(i));
         if (list.isEmpty()) { toast("暂无隧道，请先刷新"); return; }
-        java.util.ArrayList<String> labels = new java.util.ArrayList<String>();
+
+        LinearLayout inner = new LinearLayout(this);
+        inner.setOrientation(LinearLayout.VERTICAL);
+        inner.setPadding(dp(9), dp(9), dp(9), dp(9));
+        TextView hd = title("选择要绑定的隧道", 14, true);
+        hd.setPadding(dp(7), dp(3), dp(7), dp(10));
+        inner.addView(hd, new LinearLayout.LayoutParams(MATCH, WRAP));
+
         for (int i = 0; i < list.size(); i++) {
-            Card c = list.get(i);
-            labels.add(c.title() + "  [" + c.src + "]  " + (c.node.length() > 0 ? c.node : "本机")
-                    + " · " + (c.extra.length() > 0 ? c.extra : "—")
-                    + " · " + (c.domain.length() > 0 ? c.domain : "—"));
+            final Card c = list.get(i);
+            LinearLayout it = new LinearLayout(this);
+            it.setOrientation(LinearLayout.VERTICAL);
+            it.setPadding(dp(12), dp(11), dp(12), dp(11));
+            GradientDrawable ig = new GradientDrawable();
+            boolean bound = webBound != null && webBound.optString("name", "").equals(c.name)
+                    && webBound.optString("src", "").equals(c.src);
+            ig.setColor(bound ? 0xFFFBE9EF : 0xFFFCF7F9);
+            ig.setCornerRadius(dp(13));
+            ig.setStroke(1, bound ? ACCENT : LINE);
+            it.setBackground(ig);
+
+            LinearLayout r1 = row(null); r1.setGravity(Gravity.CENTER_VERTICAL);
+            TextView nm = title(c.title() + (bound ? "  · 已绑定" : ""), 13, true);
+            nm.setSingleLine(true); nm.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            r1.addView(nm, new LinearLayout.LayoutParams(0, WRAP, 1));
+            r1.addView(chip(c.src), new LinearLayout.LayoutParams(WRAP, WRAP));
+            it.addView(r1, new LinearLayout.LayoutParams(MATCH, WRAP));
+            it.addView(sub("节点 " + (c.node.length() > 0 ? c.node : "本机")
+                    + "  ·  " + (c.type.length() > 0 ? c.type.toUpperCase() : "—")
+                    + "  ·  " + (c.official.length() > 0 ? c.official : "状态未知"), 11), lp(0, 5));
+            it.addView(sub("本地 " + (c.extra.split("  \u00b7")[0].trim().length() > 0
+                    ? c.extra.split("  \u00b7")[0].trim() : "—"), 11), lp(0, 3));
+            TextView ad = sub("公网 " + (c.domain.length() > 0 ? c.domain : "—"), 11);
+            ad.setTextColor(c.domain.length() > 0 ? ACCENT : MUTED);
+            it.addView(ad, lp(0, 3));
+
+            it.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    try { if (bindPopup != null) bindPopup.dismiss(); } catch (Throwable ignored) {}
+                    bindTunnel(c);
+                }
+            });
+            LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(MATCH, WRAP);
+            ip.topMargin = dp(7);
+            inner.addView(it, ip);
         }
-        new AlertDialog.Builder(MainActivity.this).setTitle("选择要绑定的隧道")
-            .setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
-                @Override public void onClick(DialogInterface d, int w) { bindTunnel(list.get(w)); }
-            }).setNegativeButton("取消", null).show();
+        inner.addView(sub("点任意一项即绑定；绑定后网站端口会自动对齐该隧道的本地端口。", 10), lp(0, 10));
+
+        ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFFFFFAFB); bg.setCornerRadius(dp(18)); bg.setStroke(1, 0xFFF0E1E6);
+        sv.setBackground(bg);
+        sv.addView(inner, new ScrollView.LayoutParams(MATCH, WRAP));
+        int W = dp(310);
+        sv.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY),
+                   View.MeasureSpec.UNSPECIFIED);
+        int natural = sv.getMeasuredHeight();
+        int[] loc = new int[2]; anchor.getLocationOnScreen(loc);
+        int scrW = getResources().getDisplayMetrics().widthPixels;
+        int scrH = getResources().getDisplayMetrics().heightPixels;
+        int below = scrH - (loc[1] + anchor.getHeight()) - dp(90);
+        int above = loc[1] - dp(90);
+        boolean down = below >= above;
+        int avail = Math.max(dp(200), down ? below : above);
+        int H = Math.max(dp(200), Math.min(natural, avail));
+        int x = loc[0] + anchor.getWidth() / 2 - W / 2;
+        if (x < dp(10)) x = dp(10);
+        if (x > scrW - W - dp(10)) x = scrW - W - dp(10);
+        int y = down ? loc[1] + anchor.getHeight() + dp(4)
+                     : Math.max(dp(12), loc[1] - H - dp(4));
+        try { if (bindPopup != null && bindPopup.isShowing()) bindPopup.dismiss(); } catch (Throwable ignored) {}
+        PopupWindow pw = new PopupWindow(sv, W, H, true);
+        pw.setOutsideTouchable(true); pw.setFocusable(true);
+        pw.setBackgroundDrawable(new ColorDrawable(0));
+        pw.setElevation(dp(12)); pw.setAnimationStyle(0);
+        pw.setOnDismissListener(new PopupWindow.OnDismissListener() {
+            @Override public void onDismiss() { bindPopup = null; }
+        });
+        try { pw.showAtLocation(anchor, Gravity.NO_GRAVITY, x, y); }
+        catch (Throwable t) { toast("无法展开列表：" + t.getMessage()); return; }
+        bindPopup = pw;
     }
+
     private void bindTunnel(Card c) {
         String local = c.extra.length() > 0 ? c.extra : "";
         String port = "";
@@ -2219,11 +2327,11 @@ public class MainActivity extends Activity {
             int old = webPort;
             webPort = newPort;
             sp.edit().putInt("webPort", newPort).commit();
-            if (webRunning) startWeb(newPort, false);
+            if (net.lyu323.chmlfrp.BuiltinWeb.isRunning()) startWeb(newPort, false);
             logEx("绑定", "I", "已绑定 " + c.title() + " · 自动把内置网站端口从 " + old
                     + " 改为 " + newPort + " · 本地 " + local
                     + " · 公网 " + (c.domain.length() > 0 ? c.domain : "—")
-                    + (webRunning ? " · 网站已在新端口重启" : ""));
+                    + (net.lyu323.chmlfrp.BuiltinWeb.isRunning() ? " · 网站已在新端口重启" : ""));
             toast("已绑定，端口自动改为 " + newPort);
         } else {
             logEx("绑定", "I", "已绑定 " + c.title() + " · 本地 " + local
@@ -2236,6 +2344,7 @@ public class MainActivity extends Activity {
             webTitle = c.name + " · 内置网站";
             sp.edit().putString("webTitle", webTitle).commit();
         }
+        reloadWebNotify();
         renderTools();
     }
     private void unbindTunnel() {
@@ -3339,7 +3448,8 @@ public class MainActivity extends Activity {
             if (c.domain.length() == 0 && t.raw != null)
                 c.domain = t.raw.optString("dorp", "");
             if (t.localPort.length() > 0)
-                c.extra = "127.0.0.1:" + t.localPort + (t.conn.length() > 0 ? "  \u00b7  \u8fde\u63a5 " + t.conn : "");
+                c.extra = (t.localIp.length() > 0 ? t.localIp : "127.0.0.1") + ":" + t.localPort
+                        + (t.conn.length() > 0 ? "  \u00b7  \u8fde\u63a5 " + t.conn : "");
             fresh.add(c);
         }
         if (!fresh.isEmpty()) {
