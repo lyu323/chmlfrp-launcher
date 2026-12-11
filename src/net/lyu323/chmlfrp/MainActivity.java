@@ -61,7 +61,7 @@ public class MainActivity extends Activity {
     private static final int PINK   = 0xFFF7DCE4;
     private static final int PINKBG = 0xFFFCEBF0;
     private static final int DARK   = 0xFF3A3035;
-    private static final String[] TABS = {"\u96a7\u9053", "\u8282\u70b9", "\u65e5\u5fd7", "\u6211\u7684", "\u8bbe\u7f6e"};
+    private static final String[] TABS = {"\u96a7\u9053", "\u8282\u70b9", "\u65e5\u5fd7", "\u529f\u80fd", "\u6211\u7684", "\u8bbe\u7f6e"};
     private static final String[] ENGINE_TAG = {"CHM", "CPO"};
 
     private SharedPreferences sp;
@@ -72,8 +72,8 @@ public class MainActivity extends Activity {
     private View refreshFabV, refreshIconV, refreshSpinV;
     private AlertDialog loginDlg = null;
     private boolean refreshing = false;
-    private final View[] pages = new View[5];
-    private final View[] tabs = new View[5];
+    private final View[] pages = new View[6];
+    private final View[] tabs = new View[6];
     private int sel = 0;
 
     private LinearLayout tunnelListV, nodeListV, userBoxV, eventListV;
@@ -91,6 +91,16 @@ public class MainActivity extends Activity {
     private TextView setWifiV, setBatteryV;
     private LinearLayout setBoxV;
     private boolean autoBootDone = false;
+    // 第十四步：功能页 / 内置网站 / 绑定隧道
+    private LinearLayout toolsBoxV;
+    private TextView webStateV, webHitV, bindInfoV;
+    private EditText webPortV, webTitleV;
+    private java.net.ServerSocket webSock;
+    private Thread webThread;
+    private volatile boolean webRunning = false;
+    private volatile int webPort = 8080, webHits = 0;
+    private String webTitle = "", webLastPath = "", webLastTime = "";
+    private org.json.JSONObject webBound = null;
     private TextView accV, cfgV, stateV, nodeCountV, darkToastV;
     private EditText searchV;
     private String filter = "";
@@ -147,9 +157,13 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         try { refreshInfo(); } catch (Throwable ignored) {}
-        try { if (setBoxV != null && sel == 4) renderSettings(); } catch (Throwable ignored) {}
+        try { if (setBoxV != null && sel == 5) renderSettings(); } catch (Throwable ignored) {}
     }
-    @Override protected void onDestroy() { alive = false; h.removeCallbacksAndMessages(null); super.onDestroy(); }
+    @Override protected void onDestroy() {
+        alive = false; h.removeCallbacksAndMessages(null);
+        try { stopWeb(); } catch (Throwable ignored) {}
+        super.onDestroy();
+    }
 
     private final Runnable tick = new Runnable() {
         @Override public void run() {
@@ -168,7 +182,7 @@ public class MainActivity extends Activity {
         rootView = new FrameLayout(this);
         rootView.setBackgroundColor(BG);
         pageHost = new FrameLayout(this);
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < 6; i++) {
             pages[i] = makePage(i);
             pages[i].setVisibility(i == 0 ? View.VISIBLE : View.GONE);
             pageHost.addView(pages[i], new FrameLayout.LayoutParams(MATCH, MATCH));
@@ -181,7 +195,7 @@ public class MainActivity extends Activity {
         GradientDrawable dg = new GradientDrawable();
         dg.setColor(0xEEFFFFFF); dg.setCornerRadius(dp(28)); dg.setStroke(1, 0x33FFFFFF);
         dock.setBackground(dg); dock.setElevation(dp(6));
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < 6; i++) {
             View t = tabItem(TABS[i], i);
             tabs[i] = t; dock.addView(t, new LinearLayout.LayoutParams(0, MATCH, 1));
         }
@@ -281,9 +295,9 @@ public class MainActivity extends Activity {
     }
 
     private void setSel(int i) {
-        if (refreshFabV != null) refreshFabV.setVisibility(i == 4 ? View.GONE : View.VISIBLE);
+        if (refreshFabV != null) refreshFabV.setVisibility(i == 5 ? View.GONE : View.VISIBLE);
         if (logBarV != null) logBarV.setVisibility(i == 2 ? View.VISIBLE : View.GONE);
-                for (int k = 0; k < 5; k++) {
+        for (int k = 0; k < 6; k++) {
             View v = tabs[k]; if (v == null) continue;
             GradientDrawable g = new GradientDrawable();
             g.setColor(k == i ? 0xFFF8DCE5 : 0x00000000);
@@ -302,6 +316,7 @@ public class MainActivity extends Activity {
         setRefreshing(true);
         try {
             if (sel == 2) { renderLog(); h.postDelayed(stopRefresh, 420); }
+            else if (sel == 3) { renderTools(); h.postDelayed(stopRefresh, 320); }
             else if (sel == 1 && nodeDetailed) {
                 pullRemote(true); pullNodeInfos(); h.postDelayed(stopRefresh, 2600);
             } else { pullRemote(true); h.postDelayed(stopRefresh, 2200); }
@@ -331,8 +346,8 @@ public class MainActivity extends Activity {
     }
 
     private void showPage(int i, boolean anim) {
-        if (i < 0 || i > 4) return;
-        for (int k = 0; k < 5; k++) pages[k].setVisibility(k == i ? View.VISIBLE : View.GONE);
+        if (i < 0 || i > 5) return;
+        for (int k = 0; k < 6; k++) pages[k].setVisibility(k == i ? View.VISIBLE : View.GONE);
         sel = i; setSel(i);
         if (anim) {
             View v = pages[i];
@@ -341,9 +356,10 @@ public class MainActivity extends Activity {
                 .setInterpolator(new DecelerateInterpolator()).start();
         }
         try { refreshInfo(); } catch (Throwable ignored) {}
-        if (i == 1 || i == 3) pullRemote(false);
+        if (i == 1 || i == 4) pullRemote(false);
         if (i == 1) pullNodeInfos();
         if (i == 2) renderLog();
+        if (i == 3) renderTools();
     }
 
     private View makePage(int idx) {
@@ -356,7 +372,8 @@ public class MainActivity extends Activity {
         if (idx == 0) fillTunnelPage(box);
         else if (idx == 1) fillNodePage(box);
         else if (idx == 2) fillLogPage(box);
-        else if (idx == 3) fillMePage(box);
+        else if (idx == 3) fillToolsPage(box);
+        else if (idx == 4) fillMePage(box);
         else fillSetPage(box);
         return sv;
     }
@@ -490,7 +507,7 @@ public class MainActivity extends Activity {
                         if (dis) {
                             sp.edit().putBoolean(markKey(c, "disabled"), false).commit();
                             renderTunnelCards(); toast("\u5df2\u6062\u590d\u96a7\u9053 " + c.name);
-                        } else if (c.running) stopFor(c.src); else startFor(c.src, c.name);
+                        } else if (c.running) stopFor(c.src, c); else startFor(c.src, c);
                     }
                 }), bp);
         ops.addView(new LinearLayout(this), new LinearLayout.LayoutParams(0, 1, 1));
@@ -544,7 +561,7 @@ public class MainActivity extends Activity {
             for (int i = 0; i < cards.size(); i++) {
                 final Card c = cards.get(i);
                 if (isMarked(c, "autostart") && !isMarked(c, "disabled") && !c.running) {
-                    try { startFor(c.src, c.name); } catch (Throwable ignored) {}
+                    try { startFor(c.src, c); } catch (Throwable ignored) {}
                     break;
                 }
             }
@@ -994,7 +1011,7 @@ public class MainActivity extends Activity {
     }
 
     private String forceOff(Card c) {
-        try { stopChm(); } catch (Throwable ignored) {}
+        try { stopChmAll(); } catch (Throwable ignored) {}
         boolean cleared = false;
         try {
             java.io.File f = Config.current(this);
@@ -1891,6 +1908,375 @@ public class MainActivity extends Activity {
     }
 
     // ================================================================ ④ 日志页（图7 + 图8）
+    // ================================================================ ④ 功能页（内置网站 + 绑定隧道·测试）
+    private void fillToolsPage(LinearLayout box) {
+        toolsBoxV = box;
+        renderTools();
+    }
+
+    private void renderTools() {
+        if (toolsBoxV == null) return;
+        toolsBoxV.removeAllViews();
+        toolsBoxV.addView(title("功能", 22, true), lp(0, 0));
+        toolsBoxV.addView(hair(12));
+        try {
+            webPort = sp.getInt("webPort", 8080);
+            webTitle = sp.getString("webTitle", "我的内置网站");
+            String bj = sp.getString("webBound", "");
+            webBound = bj.length() > 0 ? new org.json.JSONObject(bj) : null;
+        } catch (Throwable ignored) {}
+
+        TextView h1 = title("内置网站", 14, true); h1.setTextColor(ACCENT);
+        toolsBoxV.addView(h1, lp(0, 16));
+        LinearLayout c1 = card(null);
+        LinearLayout sr = row(null); sr.setGravity(Gravity.CENTER_VERTICAL);
+        webStateV = title(webRunning ? "● 运行中" : "○ 未运行", 14, true);
+        webStateV.setTextColor(webRunning ? 0xFF3E9B6C : MUTED);
+        sr.addView(webStateV, new LinearLayout.LayoutParams(0, WRAP, 1));
+        sr.addView(sub("端口 " + webPort, 12), new LinearLayout.LayoutParams(WRAP, WRAP));
+        c1.addView(sr, new LinearLayout.LayoutParams(MATCH, WRAP));
+        c1.addView(hair(10));
+
+        c1.addView(sub("自定义端口（1-65535）", 11), lp(0, 8));
+        webPortV = new EditText(this);
+        webPortV.setText(String.valueOf(webPort));
+        webPortV.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        webPortV.setTextSize(14); webPortV.setTextColor(TEXT);
+        webPortV.setPadding(dp(12), dp(9), dp(12), dp(9));
+        webPortV.setBackground(editBg());
+        c1.addView(webPortV, new LinearLayout.LayoutParams(MATCH, WRAP));
+        c1.addView(sub("网站标题", 11), lp(0, 10));
+        webTitleV = new EditText(this);
+        webTitleV.setText(webTitle);
+        webTitleV.setTextSize(14); webTitleV.setTextColor(TEXT);
+        webTitleV.setPadding(dp(12), dp(9), dp(12), dp(9));
+        webTitleV.setBackground(editBg());
+        c1.addView(webTitleV, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        LinearLayout br = row(null);
+        br.addView(btn(webRunning ? "停止" : "启动", true, new View.OnClickListener() {
+            @Override public void onClick(View v) { toggleWeb(); }
+        }), lpw());
+        br.addView(btn("打开", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { openUrl("http://127.0.0.1:" + webPort); }
+        }), lpw());
+        br.addView(btn("复制地址", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { copy("http://127.0.0.1:" + webPort); toast("已复制"); }
+        }), lpw());
+        c1.addView(br, new LinearLayout.LayoutParams(MATCH, WRAP));
+        c1.addView(hair(8));
+        c1.addView(kv("本机地址", "http://127.0.0.1:" + webPort));
+        String lan = lanIp();
+        c1.addView(kv("局域网地址", lan.length() > 0 ? "http://" + lan + ":" + webPort : "未连接网络"));
+        c1.addView(hair(8));
+        webHitV = sub("访问 " + webHits + " 次 · 最近 "
+                + (webLastPath.length() > 0 ? webLastPath : "—") + " " + webLastTime, 11);
+        c1.addView(webHitV, lp(0, 6));
+        c1.addView(sub("页面由启动器内置，不依赖外部服务器；端口可自定义，绑定隧道后自动对齐隧道本地端口。", 10), lp(0, 10));
+        toolsBoxV.addView(c1, lp(0, 10));
+
+        TextView h2 = title("绑定隧道（测试）", 14, true); h2.setTextColor(ACCENT);
+        toolsBoxV.addView(h2, lp(0, 20));
+        LinearLayout c2 = card(null);
+        bindInfoV = title(bindSummary(), 12, false);
+        bindInfoV.setSingleLine(false);
+        c2.addView(bindInfoV, lp(0, 0));
+        c2.addView(hair(10));
+        LinearLayout br2 = row(null);
+        br2.addView(btn("选择隧道", true, new View.OnClickListener() {
+            @Override public void onClick(View v) { pickBindTunnel(); }
+        }), lpw());
+        br2.addView(btn("解绑", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { unbindTunnel(); }
+        }), lpw());
+        c2.addView(br2, new LinearLayout.LayoutParams(MATCH, WRAP));
+        LinearLayout br3 = row(null);
+        br3.addView(btn("启动绑定隧道", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { startBoundTunnel(); }
+        }), lpw());
+        br3.addView(btn("查看地址", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { showBindAddr(); }
+        }), lpw());
+        c2.addView(br3, new LinearLayout.LayoutParams(MATCH, WRAP));
+        c2.addView(sub("绑定后自动读取官方隧道的本地地址/端口/连接域名，并把内置网站端口改成同一端口；若网站正在运行会自动重启。", 10), lp(0, 10));
+        toolsBoxV.addView(c2, lp(0, 10));
+    }
+
+    private GradientDrawable editBg() {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(0xFFFBF4F6); g.setCornerRadius(dp(12)); g.setStroke(1, LINE);
+        return g;
+    }
+
+    // ---------------------------------------------------------------- 内置 HTTP 网站（真实 ServerSocket）
+    private void toggleWeb() {
+        if (webRunning) {
+            int old = webPort;
+            stopWeb();
+            logEx("网站", "I", "已停止内置网站 · 端口 " + old + " · 累计访问 " + webHits + " 次");
+        } else {
+            int p = readWebPort();
+            if (p > 0) startWeb(p, true);
+        }
+        renderTools();
+    }
+    private int readWebPort() {
+        int p = webPort;
+        try { p = Integer.parseInt(webPortV.getText().toString().trim()); } catch (Throwable ignored) {}
+        if (webTitleV != null) webTitle = webTitleV.getText().toString().trim();
+        if (p < 1 || p > 65535) { toast("端口需在 1-65535 之间"); return -1; }
+        sp.edit().putInt("webPort", p).putString("webTitle", webTitle).commit();
+        webPort = p;
+        return p;
+    }
+    private void startWeb(int port, boolean logIt) {
+        if (port < 1) return;
+        stopWeb();
+        try {
+            webSock = new java.net.ServerSocket(port, 50);
+            webRunning = true;
+            webHits = 0; webLastPath = ""; webLastTime = "";
+            webThread = new Thread(new Runnable() {
+                @Override public void run() { webLoop(); }
+            }, "builtin-web");
+            webThread.setDaemon(true);
+            webThread.start();
+            if (logIt) logEx("网站", "I", "已启动内置网站 · 端口 " + port
+                    + " · 标题 " + webTitle
+                    + " · 本机 http://127.0.0.1:" + port
+                    + " · 局域网 " + (lanIp().length() > 0 ? "http://" + lanIp() + ":" + port : "未连接")
+                    + " · 绑定 " + bindSummary());
+        } catch (Throwable t) {
+            webRunning = false;
+            toast("启动失败：" + t.getMessage());
+            logEx("网站", "E", "启动失败 · 端口 " + port + " · " + t.getMessage());
+        }
+    }
+    private void stopWeb() {
+        webRunning = false;
+        try { if (webSock != null) { webSock.close(); webSock = null; } } catch (Throwable ignored) {}
+        try { if (webThread != null) webThread.interrupt(); } catch (Throwable ignored) {}
+        webThread = null;
+    }
+    private void webLoop() {
+        while (webRunning && webSock != null) {
+            try {
+                final java.net.Socket so = webSock.accept();
+                Thread t = new Thread(new Runnable() {
+                    @Override public void run() { handleWeb(so); }
+                }, "web-req");
+                t.setDaemon(true); t.start();
+            } catch (Throwable t) {
+                if (!webRunning) break;
+                try { Thread.sleep(200); } catch (Exception ignored) {}
+            }
+        }
+    }
+    private void handleWeb(java.net.Socket so) {
+        try {
+            so.setSoTimeout(4000);
+            java.io.BufferedReader r = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(so.getInputStream(), "UTF-8"));
+            String line = r.readLine();
+            String path = "/";
+            if (line != null && line.length() > 0) {
+                String[] parts = line.split(" ");
+                if (parts.length > 1) path = parts[1];
+            }
+            String hh;
+            while ((hh = r.readLine()) != null && hh.length() > 0) {}
+            webHits++;
+            webLastPath = path;
+            webLastTime = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
+                    .format(new java.util.Date());
+            String ctype, body;
+            if (path.startsWith("/__api/info")) {
+                ctype = "application/json; charset=utf-8";
+                body = "{\"port\":" + webPort + ",\"hits\":" + webHits
+                     + ",\"title\":\"" + escJson(webTitle) + "\",\"bound\":\""
+                     + escJson(bindSummary()) + "\"}";
+            } else {
+                ctype = "text/html; charset=utf-8";
+                body = webHtml();
+            }
+            byte[] data = body.getBytes("UTF-8");
+            java.io.OutputStream os = so.getOutputStream();
+            os.write(("HTTP/1.1 200 OK\r\nContent-Type: " + ctype
+                    + "\r\nContent-Length: " + data.length
+                    + "\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n").getBytes("UTF-8"));
+            os.write(data); os.flush();
+            logEx("网站", "I", "访问 " + path + " · 第 " + webHits + " 次 · 来自 "
+                    + so.getInetAddress().getHostAddress());
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (webHitV != null) webHitV.setText("访问 " + webHits + " 次 · 最近 "
+                            + webLastPath + " " + webLastTime);
+                }
+            });
+        } catch (Throwable ignored) {
+        } finally { try { so.close(); } catch (Throwable ignored) {} }
+    }
+    private String escJson(String s) {
+        return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ");
+    }
+    private String escHtml(String s) {
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                .replace("\"", "&quot;");
+    }
+    private String webHtml() {
+        return "<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">"
+            + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+            + "<title>" + escHtml(webTitle) + "</title><style>"
+            + "body{margin:0;background:#FDF3F5;color:#2E2429;font-family:system-ui,sans-serif;padding:28px;}"
+            + ".card{background:#fff;border:1px solid #F0E1E6;border-radius:18px;padding:22px;max-width:560px;margin:0 auto;}"
+            + "h1{color:#B8657C;font-size:22px;margin:0 0 10px;}p{font-size:14px;line-height:1.8;}"
+            + ".k{color:#8E7D84;}.v{font-weight:600;}a{color:#B8657C;}"
+            + "</style></head><body><div class=\"card\">"
+            + "<h1>" + escHtml(webTitle) + "</h1>"
+            + "<p>这是启动器内置的本地网站，由 App 直接提供，不需要外部服务器。</p>"
+            + "<p><span class=\"k\">监听端口：</span><span class=\"v\">" + webPort + "</span></p>"
+            + "<p><span class=\"k\">访问次数：</span><span class=\"v\">" + webHits + "</span></p>"
+            + "<p><span class=\"k\">绑定隧道：</span><span class=\"v\">" + escHtml(bindSummary()) + "</span></p>"
+            + "<p><span class=\"k\">本机地址：</span><span class=\"v\">http://127.0.0.1:" + webPort + "</span></p>"
+            + "<p><a href=\"/__api/info\">/__api/info（JSON）</a></p>"
+            + "</div></body></html>";
+    }
+    private String lanIp() {
+        try {
+            java.util.Enumeration<java.net.NetworkInterface> ns = java.net.NetworkInterface.getNetworkInterfaces();
+            while (ns.hasMoreElements()) {
+                java.net.NetworkInterface ni = ns.nextElement();
+                java.util.Enumeration<java.net.InetAddress> as = ni.getInetAddresses();
+                while (as.hasMoreElements()) {
+                    java.net.InetAddress a = as.nextElement();
+                    if (!a.isLoopbackAddress() && a instanceof java.net.Inet4Address)
+                        return a.getHostAddress();
+                }
+            }
+        } catch (Throwable ignored) {}
+        return "";
+    }
+
+    // ---------------------------------------------------------------- 绑定隧道（测试）：真读官方字段 + 自动改端口
+    private String bindSummary() {
+        if (webBound == null) return "未绑定";
+        return webBound.optString("name", "?") + " · " + webBound.optString("node", "?")
+             + " · " + webBound.optString("type", "?")
+             + " · 本地 " + webBound.optString("local", "?")
+             + " · 公网 " + webBound.optString("domain", "—");
+    }
+    private void pickBindTunnel() {
+        final java.util.List<Card> list = new java.util.ArrayList<Card>();
+        for (int i = 0; i < cards.size(); i++)
+            if (cards.get(i).name.length() > 0) list.add(cards.get(i));
+        if (list.isEmpty()) { toast("暂无隧道，请先刷新"); return; }
+        java.util.ArrayList<String> labels = new java.util.ArrayList<String>();
+        for (int i = 0; i < list.size(); i++) {
+            Card c = list.get(i);
+            labels.add(c.title() + "  [" + c.src + "]  " + (c.node.length() > 0 ? c.node : "本机")
+                    + " · " + (c.extra.length() > 0 ? c.extra : "—")
+                    + " · " + (c.domain.length() > 0 ? c.domain : "—"));
+        }
+        new AlertDialog.Builder(MainActivity.this).setTitle("选择要绑定的隧道")
+            .setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) { bindTunnel(list.get(w)); }
+            }).setNegativeButton("取消", null).show();
+    }
+    private void bindTunnel(Card c) {
+        String local = c.extra.length() > 0 ? c.extra : "";
+        String port = "";
+        if (c.raw != null) {
+            String nport = c.raw.optString("nport", "");
+            String lip = c.raw.optString("localip", "");
+            if (nport.length() > 0) {
+                port = nport;
+                local = (lip.length() > 0 ? lip : "127.0.0.1") + ":" + nport;
+            }
+        }
+        if (port.length() == 0) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile(":(\\d+)").matcher(local);
+            if (m.find()) port = m.group(1);
+        }
+        if (local.length() == 0) local = "127.0.0.1:" + (port.length() > 0 ? port : "?");
+        int newPort = webPort;
+        boolean adapted = false;
+        if (port.length() > 0) {
+            try {
+                int p = Integer.parseInt(port.trim());
+                if (p >= 1 && p <= 65535) { newPort = p; adapted = (p != webPort); }
+            } catch (Throwable ignored) {}
+        }
+        try {
+            org.json.JSONObject q = new org.json.JSONObject();
+            q.put("src", c.src); q.put("id", c.id); q.put("name", c.name);
+            q.put("node", c.node); q.put("type", c.type);
+            q.put("local", local); q.put("domain", c.domain);
+            q.put("port", newPort);
+            webBound = q;
+            sp.edit().putString("webBound", q.toString()).commit();
+        } catch (Throwable ignored) {}
+        if (adapted) {
+            int old = webPort;
+            webPort = newPort;
+            sp.edit().putInt("webPort", newPort).commit();
+            if (webRunning) startWeb(newPort, false);
+            logEx("绑定", "I", "已绑定 " + c.title() + " · 自动把内置网站端口从 " + old
+                    + " 改为 " + newPort + " · 本地 " + local
+                    + " · 公网 " + (c.domain.length() > 0 ? c.domain : "—")
+                    + (webRunning ? " · 网站已在新端口重启" : ""));
+            toast("已绑定，端口自动改为 " + newPort);
+        } else {
+            logEx("绑定", "I", "已绑定 " + c.title() + " · 本地 " + local
+                    + " · 公网 " + (c.domain.length() > 0 ? c.domain : "—") + " · 端口保持 " + webPort);
+            toast("已绑定 " + c.name);
+        }
+        if (webTitleV != null && webTitleV.getText().toString().trim().length() > 0) {
+            webTitle = webTitleV.getText().toString().trim();
+        } else if (c.name.length() > 0) {
+            webTitle = c.name + " · 内置网站";
+            sp.edit().putString("webTitle", webTitle).commit();
+        }
+        renderTools();
+    }
+    private void unbindTunnel() {
+        String old = bindSummary();
+        webBound = null;
+        sp.edit().remove("webBound").commit();
+        logEx("绑定", "I", "已解绑 · 原绑定 " + old + " · 端口保持 " + webPort);
+        toast("已解绑");
+        renderTools();
+    }
+    private void startBoundTunnel() {
+        if (webBound == null) { toast("请先绑定隧道"); return; }
+        String name = webBound.optString("name", ""), src = webBound.optString("src", "");
+        for (int i = 0; i < cards.size(); i++) {
+            Card c = cards.get(i);
+            if (c.name.equals(name) && c.src.equals(src)) {
+                if (c.running) { toast("该隧道已在本机运行中"); return; }
+                startFor(c.src, c);
+                logEx("绑定", "I", "启动绑定隧道 " + c.title() + " · 内置网站端口 " + webPort
+                        + " · 本地 " + webBound.optString("local", ""));
+                return;
+            }
+        }
+        toast("未在列表中找到该隧道，请先刷新");
+    }
+    private void showBindAddr() {
+        if (webBound == null) { toast("请先绑定隧道"); return; }
+        String d = webBound.optString("domain", "");
+        String local = webBound.optString("local", "");
+        String link = d.length() > 0 ? (d.contains(".") ? "http://" + d : d) : "（官方未返回连接地址）";
+        new AlertDialog.Builder(MainActivity.this).setTitle("绑定隧道地址")
+            .setMessage("本机：" + local + "\n公网：" + link
+                    + "\n内置网站：http://127.0.0.1:" + webPort
+                    + "\n\n来源：官方 /tunnel 的 dorp / nport / localip（CPO 为本机 cpolar.yml）")
+            .setPositiveButton("复制公网", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface x, int w) {
+                    copy(webBound.optString("domain", "")); toast("已复制");
+                }
+            }).setNegativeButton("关闭", null).show();
+    }
+
     private void fillLogPage(LinearLayout box) {
         box.addView(title("\u8fd0\u884c\u65e5\u5fd7", 22, true), lp(0, 0));
         box.addView(hair(12));
@@ -1901,24 +2287,49 @@ public class MainActivity extends Activity {
     }
 
     private String readLogText() {
-        try {
-            java.io.File f = new java.io.File(getFilesDir(), "runtime.log");
-            if (!f.exists()) return "";
-            java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(f));
-            StringBuilder b = new StringBuilder();
-            String l;
-            while ((l = r.readLine()) != null) b.append(l).append('\n');
-            r.close(); return b.toString();
-        } catch (Throwable t) { return ""; }
+        StringBuilder b = new StringBuilder();
+        String[] files = {"runtime.log", "runtime_chm.log", "runtime_cpo.log"};
+        for (int k = 0; k < files.length; k++) {
+            java.io.File f = new java.io.File(getFilesDir(), files[k]);
+            if (!f.exists()) continue;
+            try {
+                java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(f));
+                String l;
+                while ((l = r.readLine()) != null) if (l.trim().length() > 0) b.append(l).append('\n');
+                r.close();
+            } catch (Throwable ignored) {}
+        }
+        return b.toString();
     }
     private java.util.List<String> logLines() {
-        java.util.ArrayList<String> out = new java.util.ArrayList<String>();
-        String s = readLogText();
-        if (s.length() == 0) return out;
-        String[] a = s.split("\n");
-        int from = Math.max(0, a.length - 120);
-        for (int i = from; i < a.length; i++) if (a[i].trim().length() > 0) out.add(a[i]);
-        return out;
+        java.util.ArrayList<String> raw = new java.util.ArrayList<String>();
+        String[] files = {"runtime.log", "runtime_chm.log", "runtime_cpo.log"};
+        for (int k = 0; k < files.length; k++) {
+            java.io.File f = new java.io.File(getFilesDir(), files[k]);
+            if (!f.exists()) continue;
+            try {
+                java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(f));
+                String l;
+                while ((l = r.readLine()) != null) if (l.trim().length() > 0) raw.add(l);
+                r.close();
+            } catch (Throwable ignored) {}
+        }
+        final String today = new java.text.SimpleDateFormat("yyyy/MM/dd", java.util.Locale.getDefault())
+                .format(new java.util.Date());
+        java.util.Collections.sort(raw, new java.util.Comparator<String>() {
+            @Override public int compare(String x, String y) { return key(x).compareTo(key(y)); }
+            private String key(String s) {
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                    "^(\\d{4}[-/]\\d{1,2}[-/]\\d{1,2}\\s+\\d{1,2}:\\d{2}(?::\\d{2})?)").matcher(s);
+                if (m.find()) return m.group(1);
+                java.util.regex.Matcher m2 = java.util.regex.Pattern.compile(
+                    "^(\\d{1,2}:\\d{2}(?::\\d{2})?)").matcher(s);
+                if (m2.find()) return today + " " + m2.group(1);
+                return today + " 00:00:00";
+            }
+        });
+        int from = Math.max(0, raw.size() - 80);
+        return new java.util.ArrayList<String>(raw.subList(from, raw.size()));
     }
     private String levelOf(String s) {
         String l = s.toLowerCase();
@@ -1934,7 +2345,13 @@ public class MainActivity extends Activity {
     private static boolean isKnownTag(String t) {
         String l = t.toLowerCase();
         return l.contains("service") || l.contains("daemon") || l.contains("frpc")
-                || l.contains("cpolar") || t.contains("\u5b88\u62a4") || t.equals("APP");
+                || l.contains("cpolar") || t.contains("\u5b88\u62a4") || t.equals("APP")
+                || l.contains("chm") || l.contains("cpo") || l.contains("oauth")
+                || t.contains("\u96a7\u9053") || t.contains("\u8282\u70b9")
+                || t.contains("\u914d\u7f6e") || t.contains("\u5185\u6838")
+                || t.contains("\u7f51\u7ad9") || t.contains("\u7ed1\u5b9a")
+                || t.contains("\u7cfb\u7edf") || t.contains("\u7f51\u7edc")
+                || t.contains("\u542f\u52a8\u5668");
     }
     private LogLine parseLine(String s) {
         LogLine l = new LogLine();
@@ -1954,8 +2371,10 @@ public class MainActivity extends Activity {
                     l.msg = ((g3 != null ? g3 + " " : "") + m.group(4)).trim();
                 }
             } else {
-                l.msg = s.trim();
-                l.time = timeOf(s);
+                java.util.regex.Matcher m2 = java.util.regex.Pattern.compile(
+                        "^(\\d{1,2}:\\d{2}(?::\\d{2})?)\\s+(.*)$").matcher(s);
+                if (m2.find()) { l.time = m2.group(1); l.msg = m2.group(2).trim(); }
+                else { l.msg = s.trim(); l.time = timeOf(s); }
             }
         } catch (Throwable ignored) { l.msg = s.trim(); l.time = timeOf(s); }
         if (l.msg.length() == 0) l.msg = s.trim();
@@ -1972,7 +2391,7 @@ public class MainActivity extends Activity {
             finishRefresh();
             return;
         }
-        int first = Math.max(0, lines.size() - 10);
+        int first = Math.max(0, lines.size() - 60);
         for (int i = lines.size() - 1; i >= first; i--) {
             LogLine l = parseLine(lines.get(i));
             LinearLayout c = new LinearLayout(this);
@@ -1995,7 +2414,7 @@ public class MainActivity extends Activity {
             c.addView(head, new LinearLayout.LayoutParams(MATCH, WRAP));
 
             TextView body = title(l.msg, 11, false);
-            body.setMaxLines(2);
+            body.setMaxLines(5);
             body.setEllipsize(android.text.TextUtils.TruncateAt.END);
             body.setLineSpacing(dp(2), 1f);
             body.setTextColor(TEXT);
@@ -2011,8 +2430,10 @@ public class MainActivity extends Activity {
     }
 
     private void clearLog() {
-        try { new java.io.File(getFilesDir(), "runtime.log").delete(); } catch (Throwable ignored) {}
-        log("\u65e5\u5fd7\u5df2\u6e05\u7a7a"); renderLog();
+        String[] fs = {"runtime.log", "runtime_chm.log", "runtime_cpo.log"};
+        for (int i = 0; i < fs.length; i++)
+            try { new java.io.File(getFilesDir(), fs[i]).delete(); } catch (Throwable ignored) {}
+        logEx("系统", "I", "日志已清空（含内核日志）"); renderLog();
     }
     private void exportLog() {
         try {
@@ -2346,6 +2767,133 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) {}
     }
 
+    /** 结构化日志：时间 + 级别 + 来源 + 正文，日志页能一眼看出是哪条隧道、哪个地址。 */
+    private void logEx(String tag, String level, String msg) {
+        try {
+            java.io.File f = new java.io.File(getFilesDir(), "runtime.log");
+            java.io.FileOutputStream os = new java.io.FileOutputStream(f, true);
+            String ts = new java.text.SimpleDateFormat("yyyy/MM/dd HH:mm:ss", java.util.Locale.getDefault())
+                    .format(new java.util.Date());
+            os.write((ts + "  " + level + "  " + tag + "  " + msg + "\n").getBytes("UTF-8"));
+            os.close();
+        } catch (Throwable ignored) {}
+    }
+
+    private String readSmallFile(java.io.File f) {
+        try {
+            java.io.FileInputStream is = new java.io.FileInputStream(f);
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[4096]; int n;
+            while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+            is.close();
+            return new String(bos.toByteArray(), "UTF-8");
+        } catch (Throwable t) { return ""; }
+    }
+
+    /** 多隧道「已启动集合」清理：持久化标记 + 附加配置全删。 */
+    private void clearActiveChm() {
+        sp.edit().remove("chmActiveTunnels").remove("chmExtraConfigs").commit();
+        java.io.File[] fs = getFilesDir().listFiles();
+        if (fs != null) for (int i = 0; i < fs.length; i++) {
+            String nm = fs[i].getName();
+            if (nm.startsWith("multi_") && nm.endsWith(".conf")) fs[i].delete();
+        }
+    }
+
+    /** 日志/通知共用的真实隧道明细：ID、类型、节点、本地、地址、连接、面板状态。 */
+    private String cardDetail(Card c) {
+        return c.title() + " · " + (c.type.length() > 0 ? c.type.toUpperCase() : "?")
+                + " · 节点 " + (c.node.length() > 0 ? c.node : "?")
+                + " · 本地 " + (c.extra.length() > 0 ? c.extra : "?")
+                + " · 地址 " + (c.domain.length() > 0 ? c.domain : "—")
+                + " · 连接 " + (c.conn.length() > 0 ? c.conn : "0")
+                + " · 状态 " + (c.official.length() > 0 ? c.official : "未知");
+    }
+    private String activeDetailLine() {
+        java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<String>();
+        try {
+            org.json.JSONArray a = new org.json.JSONArray(sp.getString("chmActiveTunnels", "[]"));
+            for (int i = 0; i < a.length(); i++) {
+                String n = a.optString(i, "");
+                if (n.length() > 0) names.add(n);
+            }
+        } catch (Throwable ignored) {}
+        StringBuilder b = new StringBuilder();
+        for (String n : names)
+            for (int i = 0; i < cards.size(); i++) {
+                Card c = cards.get(i);
+                if ("CHM".equals(c.src) && c.name.equals(n)) {
+                    if (b.length() > 0) b.append("  |  ");
+                    b.append(cardDetail(c));
+                    break;
+                }
+            }
+        return b.length() > 0 ? b.toString() : "无";
+    }
+    private String cpoDetailLine() {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < cards.size(); i++) {
+            Card c = cards.get(i);
+            if (!"CPO".equals(c.src)) continue;
+            if (b.length() > 0) b.append("  |  ");
+            b.append(cardDetail(c));
+        }
+        return b.length() > 0 ? b.toString() : "无";
+    }
+
+    /** 把真实隧道信息写进前台服务读的 chmlfrp SharedPreferences，通知栏不再是一排 —。 */
+    private void pushChmNotifyMeta(java.util.List<Card> list) {
+        try {
+            SharedPreferences np = getSharedPreferences("chmlfrp", MODE_PRIVATE);
+            StringBuilder names = new StringBuilder(), ids = new StringBuilder(),
+                    nodes = new StringBuilder(), types = new StringBuilder(),
+                    conns = new StringBuilder(), states = new StringBuilder(),
+                    addrs = new StringBuilder();
+            String first = "";
+            for (int i = 0; i < list.size(); i++) {
+                Card c = list.get(i);
+                if (i > 0) {
+                    names.append(" / "); ids.append(" / "); nodes.append(" / ");
+                    types.append(" / "); conns.append(" / "); states.append(" / ");
+                }
+                names.append(c.name.length() > 0 ? c.name : "隧道");
+                ids.append(c.id.length() > 0 ? "#" + c.id : "—");
+                nodes.append(c.node.length() > 0 ? c.node : "—");
+                types.append(c.type.length() > 0 ? c.type.toUpperCase() : "—");
+                conns.append(c.conn.length() > 0 ? c.conn : "0");
+                states.append(c.official.length() > 0 ? c.official : "未知");
+                if (c.domain.length() > 0) {
+                    if (addrs.length() > 0) addrs.append(" / ");
+                    addrs.append(c.domain);
+                    if (first.length() == 0) first = c.domain;
+                }
+            }
+            np.edit()
+                .putBoolean("notifyFull", true)
+                .putInt("notifyDensity", 2)
+                .putLong("notifyFields", -1L)
+                .putBoolean("notifySpeed", true)
+                .putString("tunnelName", names.toString())
+                .putString("tunnelId", ids.toString())
+                .putString("tunnelNode", nodes.toString())
+                .putString("tunnelType", types.toString())
+                .putString("tunnelConn", conns.toString())
+                .putString("tunnelState", states.toString())
+                .putString("customEndpoint", first)
+                .putString("tunnelDomain", first)
+                .putString("tunnelAddrAll", addrs.toString())
+                .commit();
+        } catch (Throwable ignored) {}
+    }
+    /** Cpolar 前台服务的通知字段掩码/密度也打开真全量。 */
+    private void pushCpoNotifyMeta() {
+        try {
+            getSharedPreferences("cpolar", MODE_PRIVATE).edit()
+                .putInt("notifyDensity", 2).putLong("notifyFields", -1L)
+                .putBoolean("notifySpeed", true).commit();
+        } catch (Throwable ignored) {}
+    }
+
     /** 静态刷新箭头。 */
     private static final class RefreshIcon extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -2444,6 +2992,11 @@ public class MainActivity extends Activity {
                 c.drawLine(w * .34f, h * .52f, w * .66f, h * .52f, p);
                 c.drawLine(w * .34f, h * .68f, w * .56f, h * .68f, p);
             } else if (type == 3) {
+                c.drawRoundRect(w * .18f, h * .18f, w * .47f, h * .45f, 3, 3, p);
+                c.drawRoundRect(w * .53f, h * .18f, w * .82f, h * .45f, 3, 3, p);
+                c.drawRoundRect(w * .18f, h * .55f, w * .47f, h * .82f, 3, 3, p);
+                c.drawRoundRect(w * .53f, h * .55f, w * .82f, h * .82f, 3, 3, p);
+            } else if (type == 4) {
                 c.drawCircle(cx, h * .34f, w * .13f, p);
                 path.moveTo(w * .22f, h * .82f);
                 path.quadTo(w * .22f, h * .56f, cx, h * .56f);
@@ -2926,17 +3479,26 @@ public class MainActivity extends Activity {
     }
 
 
-    /** 从 current.conf 的 [段名] 读出 frpc 真正加载了哪几条隧道。 */
+    /** 主配置 + 全部 multi_*.conf 的 [段名] = 服务真正加载的隧道集合。 */
     private java.util.HashSet<String> chmLoadedNames() {
         java.util.HashSet<String> out = new java.util.HashSet<String>();
         try {
-            String conf = Config.readCurrent(MainActivity.this);
-            java.util.regex.Matcher m = java.util.regex.Pattern
-                    .compile("(?m)^\\s*\\[([^\\]]+)\\]").matcher(conf);
-            while (m.find()) {
-                String n = m.group(1).trim();
-                if (n.length() > 0 && !"common".equalsIgnoreCase(n)
-                        && !n.toLowerCase().startsWith("plugin")) out.add(n);
+            java.util.ArrayList<String> texts = new java.util.ArrayList<String>();
+            texts.add(Config.readCurrent(MainActivity.this));
+            java.io.File[] fs = getFilesDir().listFiles();
+            if (fs != null) for (int i = 0; i < fs.length; i++) {
+                String nm = fs[i].getName();
+                if (nm.startsWith("multi_") && nm.endsWith(".conf"))
+                    texts.add(readSmallFile(fs[i]));
+            }
+            for (int k = 0; k < texts.size(); k++) {
+                java.util.regex.Matcher m = java.util.regex.Pattern
+                        .compile("(?m)^\\s*\\[([^\\]]+)\\]").matcher(texts.get(k));
+                while (m.find()) {
+                    String n = m.group(1).trim();
+                    if (n.length() > 0 && !"common".equalsIgnoreCase(n)
+                            && !n.toLowerCase().startsWith("plugin")) out.add(n);
+                }
             }
         } catch (Throwable ignored) {}
         return out;
@@ -3013,52 +3575,142 @@ public class MainActivity extends Activity {
         }, "nodes").start();
     }
 
-    private void startFor(String src, String name) { startChm(name); }
-    private void stopFor(String src) { stopChm(); }
+    private void startFor(String src, Card c) { startChm(c); }
+    private void stopFor(String src, Card c) { stopChm(c); }
 
-    /** 点哪条就只拉哪条的官方配置，避免一份 config 把全部隧道都算成运行中。 */
-    private void startChm(final String want) {
+    /** 第十四步：多隧道。本机维护「已启动集合」，按节点分组拉官方配置；
+     *  同节点用 tunnel_names=A,B 合成一份，不同节点各一份配置由服务并行多进程加载。 */
+    private java.util.LinkedHashSet<String> activeNames() {
+        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<String>();
+        try {
+            org.json.JSONArray a = new org.json.JSONArray(sp.getString("chmActiveTunnels", "[]"));
+            for (int i = 0; i < a.length(); i++) {
+                String n = a.optString(i, "");
+                if (n.length() > 0) out.add(n);
+            }
+        } catch (Throwable ignored) {}
+        return out;
+    }
+    private void saveActiveNames(java.util.LinkedHashSet<String> set) {
+        org.json.JSONArray a = new org.json.JSONArray();
+        for (String n : set) a.put(n);
+        sp.edit().putString("chmActiveTunnels", a.toString()).commit();
+    }
+    private java.util.List<Card> activeCards(java.util.LinkedHashSet<String> set) {
+        java.util.ArrayList<Card> out = new java.util.ArrayList<Card>();
+        for (String n : set)
+            for (int i = 0; i < cards.size(); i++)
+                if ("CHM".equals(cards.get(i).src) && cards.get(i).name.equals(n)) {
+                    out.add(cards.get(i)); break;
+                }
+        return out;
+    }
+
+    private void startChm(final Card c) {
         final String t = token();
-        if (t.length() == 0) { toast("\u8bf7\u5148\u767b\u5f55"); showPage(3, true); return; }
-        java.io.File cfg = Config.current(this);
-        java.util.HashSet<String> loadedNow = chmLoadedNames();
-        boolean already = cfg.exists() && cfg.length() > 0
-                && (want.length() == 0 || loadedNow.contains(want));
-        if (already) { doStartChm(want); return; }
-        toast("\u6b63\u5728\u4ece\u5b98\u65b9\u62c9\u53d6\u914d\u7f6e\u2026");
+        if (t.length() == 0) { toast("请先登录"); showPage(4, true); return; }
+        java.util.LinkedHashSet<String> set = activeNames();
+        if (set.contains(c.name) && c.running) { toast("隧道 " + c.title() + " 已在运行中"); return; }
+        set.add(c.name);
+        saveActiveNames(set);
+        rebuildChm(set, c);
+    }
+    private void stopChm(final Card c) {
+        java.util.LinkedHashSet<String> set = activeNames();
+        set.remove(c.name);
+        saveActiveNames(set);
+        if (set.isEmpty()) { stopChmAll(); return; }
+        rebuildChm(set, null);
+    }
+
+    private void rebuildChm(final java.util.LinkedHashSet<String> set, final Card focus) {
+        final String t = token();
+        final java.util.List<Card> list = activeCards(set);
+        if (list.isEmpty()) { toast("官方隧道列表为空，请先刷新"); return; }
+        toast("正在从官方拉取 " + list.size() + " 条隧道的配置…");
+        logEx("配置", "I", "开始拉取官方配置 · " + list.size() + " 条隧道 · " + tunnelNamesLine(list));
         new Thread(new Runnable() {
             @Override public void run() {
                 try {
-                    String node = "", names = want;
-                    java.util.List<Card> cs = chmCards();
-                    for (int i = 0; i < cs.size(); i++) {
-                        if (want.length() > 0 && cs.get(i).name.equals(want)) { node = cs.get(i).node; break; }
+                    java.util.LinkedHashMap<String, java.util.List<Card>> groups =
+                            new java.util.LinkedHashMap<String, java.util.List<Card>>();
+                    for (int i = 0; i < list.size(); i++) {
+                        Card c = list.get(i);
+                        String nd = c.node.length() > 0 ? c.node : "未知节点";
+                        java.util.List<Card> g = groups.get(nd);
+                        if (g == null) { g = new java.util.ArrayList<Card>(); groups.put(nd, g); }
+                        g.add(c);
                     }
-                    if (node.length() == 0 && !cs.isEmpty()) node = cs.get(0).node;
-                    if (names.length() == 0) {
-                        StringBuilder b = new StringBuilder();
-                        for (int i = 0; i < cs.size(); i++) {
-                            if (i > 0) b.append(',');
-                            b.append(cs.get(i).name);
+                    final java.util.ArrayList<String> paths = new java.util.ArrayList<String>();
+                    int gi = 0;
+                    for (java.util.Map.Entry<String, java.util.List<Card>> e : groups.entrySet()) {
+                        String node = e.getKey();
+                        java.util.List<Card> g = e.getValue();
+                        StringBuilder names = new StringBuilder();
+                        for (int q = 0; q < g.size(); q++) {
+                            if (q > 0) names.append(',');
+                            names.append(g.get(q).name);
                         }
-                        names = b.toString();
+                        String body = Net.request(Net.configUrl(node, names.toString()), t, null);
+                        String text = extractConfig(body);
+                        if (text.length() < 10)
+                            throw new IllegalStateException("节点 " + node + " 未返回配置内容");
+                        if (gi == 0) {
+                            Config.write(MainActivity.this, "default", text);
+                        } else {
+                            java.io.File f = new java.io.File(getFilesDir(), "multi_" + gi + ".conf");
+                            java.io.FileOutputStream fos = new java.io.FileOutputStream(f);
+                            fos.write(text.getBytes("UTF-8")); fos.close();
+                            paths.add(f.getAbsolutePath());
+                        }
+                        gi++;
                     }
-                    final String text = extractConfig(Net.request(Net.configUrl(node, names), t, null));
-                    if (text.length() < 10) throw new IllegalStateException("\u5b98\u65b9\u672a\u8fd4\u56de\u914d\u7f6e\u5185\u5bb9");
-                    Config.write(MainActivity.this, "default", text);
-                    runOnUiThread(new Runnable() { @Override public void run() { doStartChm(want); } });
+                    java.io.File[] fs = getFilesDir().listFiles();
+                    if (fs != null) for (int q = 0; q < fs.length; q++) {
+                        String nm = fs[q].getName();
+                        if (nm.startsWith("multi_") && nm.endsWith(".conf")
+                                && !paths.contains(fs[q].getAbsolutePath())) fs[q].delete();
+                    }
+                    final StringBuilder joined = new StringBuilder();
+                    for (int q = 0; q < paths.size(); q++) {
+                        if (q > 0) joined.append('\n');
+                        joined.append(paths.get(q));
+                    }
+                    sp.edit().putString("chmExtraConfigs", joined.toString()).commit();
+                    final int groupN = groups.size();
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            pushChmNotifyMeta(list);
+                            logEx("配置", "I", "官方配置已就绪 · 节点组 " + groupN
+                                    + " · 主配置 1 份 · 附加 " + paths.size() + " 份 · 共 " + list.size() + " 条隧道 · "
+                                    + tunnelNamesLine(list));
+                            doStartChm(tunnelNamesLine(list));
+                        }
+                    });
                 } catch (final Throwable e) {
-                    runOnUiThread(new Runnable() { @Override public void run() {
-                        new AlertDialog.Builder(MainActivity.this).setTitle("\u542f\u52a8\u5931\u8d25")
-                            .setMessage("\u65e0\u6cd5\u4ece\u5b98\u65b9\u62c9\u53d6\u914d\u7f6e\uff1a" + e.getMessage()
-                                + "\n\n\u8bf7\u786e\u8ba4\u5df2\u767b\u5f55\u3001\u5b98\u65b9\u9762\u677f\u5df2\u521b\u5efa\u96a7\u9053\u3002")
-                            .setPositiveButton("\u77e5\u9053", null).show();
-                        log("\u542f\u52a8\u5931\u8d25\uff1a" + e.getMessage());
-                    } });
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            new AlertDialog.Builder(MainActivity.this).setTitle("启动失败")
+                                .setMessage("无法从官方拉取多隧道配置：" + e.getMessage()
+                                    + "\n\n请确认已登录、官方面板已创建隧道。")
+                                .setPositiveButton("知道", null).show();
+                            logEx("配置", "E", "拉取失败：" + e.getMessage());
+                        }
+                    });
                 }
             }
-        }, "config").start();
+        }, "multi-config").start();
     }
+    private String tunnelNamesLine(java.util.List<Card> list) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < list.size(); i++) {
+            if (i > 0) b.append(" / ");
+            Card c = list.get(i);
+            b.append(c.title()).append("[").append(c.node.length() > 0 ? c.node : "?").append("]");
+        }
+        return b.toString();
+    }
+
     private String extractConfig(String body) {
         if (body == null) return "";
         try {
@@ -3089,26 +3741,35 @@ public class MainActivity extends Activity {
     }
     private void doStartChm(final String want) {
         try {
-            Intent s = new Intent(this, FrpService.class)
+            String extras = sp.getString("chmExtraConfigs", "");
+            Intent sv = new Intent(this, FrpService.class)
                 .setAction(FrpService.ACTION_START)
                 .putExtra(FrpService.EXTRA_MODE, "config")
                 .putExtra(FrpService.EXTRA_UTOKEN, "")
-                .putExtra(FrpService.EXTRA_PID, "");
-            if (Build.VERSION.SDK_INT >= 26) startForegroundService(s); else startService(s);
-            String n = want.length() > 0 ? want
-                    : (chmCards().isEmpty() ? "\u96a7\u9053" : chmCards().get(0).name);
-            darkToast("\u96a7\u9053 " + n + " \u5df2\u5728\u540e\u53f0\u542f\u52a8");
-            log("\u5df2\u8bf7\u6c42\u542f\u52a8 ChmlFrp");
-            h.postDelayed(new Runnable() { @Override public void run() { syncLocalStates(); renderTunnelCards(); } }, 1500);
-        } catch (Throwable t) { toast("\u542f\u52a8\u5931\u8d25\uff1a" + t.getMessage()); }
+                .putExtra(FrpService.EXTRA_PID, "")
+                .putExtra(FrpService.EXTRA_FORCE_RESTART, true)
+                .putExtra("extraConfigs", extras);
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(sv); else startService(sv);
+            darkToast("已请求启动 " + want);
+            logEx("隧道", "I", "启动请求 · " + want
+                    + " · 附加配置 " + (extras.length() > 0 ? "有" : "无")
+                    + " · " + activeDetailLine());
+            h.postDelayed(new Runnable() {
+                @Override public void run() { syncLocalStates(); renderTunnelCards(); }
+            }, 1500);
+        } catch (Throwable t) { toast("启动失败：" + t.getMessage()); }
     }
-    private void stopChm() {
+    /** 全部停止：停服务 + 清已启动集合 + 删附加配置 + 通知元数据复位。 */
+    private void stopChmAll() {
         try {
             startService(new Intent(this, FrpService.class).setAction(FrpService.ACTION_STOP));
-            darkToast("ChmlFrp \u5df2\u505c\u6b62");
-            log("\u5df2\u8bf7\u6c42\u505c\u6b62 ChmlFrp");
-        } catch (Throwable t) { toast("\u505c\u6b62\u5931\u8d25\uff1a" + t.getMessage()); }
+            darkToast("ChmlFrp 已停止");
+            logEx("隧道", "I", "已请求停止全部 ChmlFrp 隧道 · " + activeDetailLine());
+        } catch (Throwable t) { toast("停止失败：" + t.getMessage()); }
+        clearActiveChm();
+        pushChmNotifyMeta(new java.util.ArrayList<Card>());
     }
+
     private String stateText() {
         try { return "ChmlFrp\uff1a" + FrpService.stateLabel(); }
         catch (Throwable t) { return "\u72b6\u6001\u4ee5\u901a\u77e5\u680f\u4e3a\u51c6"; }

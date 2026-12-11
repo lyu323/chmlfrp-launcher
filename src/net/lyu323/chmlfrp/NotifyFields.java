@@ -42,21 +42,42 @@ public final class NotifyFields {
             "单位进制 · 统计说明",
     };
 
-    public static int count() { return 0; }
+    public static int count() { return KEYS.length; }
 
-    public static long bit(int i) { return 0; }
+    public static long bit(int i) {
+        return (i >= 0 && i < 64) ? (1L << i) : 0L;
+    }
 
-    public static long all() { return 0; }
+    public static long all() {
+        long m = 0;
+        for (int i = 0; i < KEYS.length; i++) m |= bit(i);
+        return m;
+    }
 
     /** 紧凑预设：状态 + 实时 + 本次。 */
-    public static long compact() { return 0; }
+    public static long compact() { return bit(0) | bit(9) | bit(10); }
 
-    public static boolean has(long mask, int i) { return false; }
+    public static boolean has(long mask, int i) {
+        return i >= 0 && i < 64 && (mask & bit(i)) != 0;
+    }
 
-    public static boolean has(long mask, String key) { return false; }
+    public static boolean has(long mask, String key) {
+        for (int i = 0; i < KEYS.length; i++)
+            if (KEYS[i].equals(key)) return has(mask, i);
+        return false;
+    }
 
     /** 读到全 0 视为「未设置」回退全量，避免用户全勾掉后通知栏空白。 */
-    public static long read(SharedPreferences sp) { return 0; }
+    public static long read(SharedPreferences sp) {
+        long v = sp.getLong("notifyFields", 0L);
+        return v == 0L ? all() : v;
+    }
 
-    public static long from(boolean[] checked) { return 0; }
+    public static long from(boolean[] checked) {
+        long m = 0;
+        if (checked == null) return m;
+        for (int i = 0; i < checked.length && i < KEYS.length; i++)
+            if (checked[i]) m |= bit(i);
+        return m == 0L ? all() : m;
+    }
 }

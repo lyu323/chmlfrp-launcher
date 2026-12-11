@@ -49,6 +49,14 @@ public class FrpService extends Service {
     public static final String EXTRA_FORCE_RESTART = "forceRestart";
     public static final String EXTRA_UTOKEN = "utoken";
     public static final String EXTRA_PID = "pid";
+    /** 第十四步：不同节点的隧道各一份官方配置，服务内并行多个 frpc 进程。 */
+    public static final String EXTRA_EXTRA_CONFIGS = "extraConfigs";
+    private static final java.util.List<String> extraCfgPaths =
+            java.util.Collections.synchronizedList(new java.util.ArrayList<String>());
+    private static final java.util.List<Process> extraProcs =
+            java.util.Collections.synchronizedList(new java.util.ArrayList<Process>());
+    private static volatile long extraEpoch = 0;
+
 
     static final String PREFS = "chmlfrp";
     static final int DEFAULT_MAX_RESTART = 5;
@@ -182,6 +190,20 @@ public class FrpService extends Service {
             return START_NOT_STICKY;
         }
         starting = true;
+        // 第十四步：附加配置（不同节点各自一份官方 frpc.ini），一个服务带多个 frpc 进程
+        synchronized (extraCfgPaths) { extraCfgPaths.clear(); }
+        String extraRaw = intent == null ? "" : intent.getStringExtra(EXTRA_EXTRA_CONFIGS);
+        if (extraRaw != null && extraRaw.trim().length() > 0) {
+            String[] ps = extraRaw.split("\n");
+            for (int q = 0; q < ps.length; q++) {
+                String pp = ps[q].trim();
+                if (pp.length() > 0 && new File(pp).exists()) {
+                    synchronized (extraCfgPaths) { extraCfgPaths.add(pp); }
+                }
+            }
+        }
+        final long myExtraGen = ++extraEpoch;
+        startExtraProcesses(myExtraGen);
         // 旧守护可能正卡在重连等待里：先让它退出，再开新代次
         final Thread prev = worker;
         if (prev != null && prev.isAlive()) prev.interrupt();
@@ -447,7 +469,106 @@ public class FrpService extends Service {
         return "请看上方内核/配置日志，或复制日志反馈。";
     }
 
+    // ---------------------------------------------------------------- 第十四步：多节点多隧道
+    /** 附加进程：每个不同节点一份官方 frpc.ini，由独立 frpc 进程加载。 */
+    private void startExtraProcesses(final long gen) {
+        final java.util.ArrayList<String> paths = new java.util.ArrayList<String>();
+        synchronized (extraCfgPaths) { paths.addAll(extraCfgPaths); }
+        for (int i = 0; i < paths.size(); i++) {
+            final String path = paths.get(i);
+            Thread t = new Thread(new Runnable() {
+                @Override public void run() { extraLoop(gen, path); }
+            }, "frp-extra-" + i);
+            t.setDaemon(true);
+            t.start();
+        }
+    }
+
+    private void extraLoop(long gen, String path) {
+        while (gen == extraEpoch && !userStopped && want(this)) {
+            Process p = null;
+            try {
+                File bin = kernel(this);
+                java.util.List<String> cmd = new java.util.ArrayList<String>();
+                cmd.add(bin.getAbsolutePath());
+                cmd.addAll(java.util.Arrays.asList(Kernel.command(path)));
+                ProcessBuilder pb = new ProcessBuilder(cmd);
+                pb.directory(getFilesDir());
+                pb.redirectErrorStream(true);
+                pb.environment().put("TMPDIR", getCacheDir().getAbsolutePath());
+                p = pb.start();
+                synchronized (extraProcs) { extraProcs.add(p); }
+                String nm = new File(path).getName();
+                append(this, "[多隧道] 附加进程已拉起 · " + nm
+                        + " · " + Config.format(readFile(new File(path))));
+                BufferedReader br = new BufferedReader(
+                        new InputStreamReader(p.getInputStream(), "UTF-8"));
+                String line;
+                while ((line = br.readLine()) != null) {
+                    if (gen != extraEpoch || userStopped || !want(this)) { p.destroy(); break; }
+                    String s = stripAnsi(line);
+                    if (s.trim().length() > 0) append(this, "[多隧道·" + nm + "] " + s);
+                }
+                p.waitFor();
+                append(this, "[多隧道] 附加进程退出 · " + nm);
+            } catch (Throwable ex) {
+                append(this, "[多隧道] 附加进程异常：" + ex);
+            } finally {
+                if (p != null) { synchronized (extraProcs) { extraProcs.remove(p); } }
+            }
+            if (gen != extraEpoch || userStopped || !want(this)) break;
+            for (int k = 0; k < 20 && gen == extraEpoch && !userStopped && want(this); k++) {
+                try { Thread.sleep(300); } catch (Exception ignored) { break; }
+            }
+        }
+    }
+
+    private void stopExtraProcesses() {
+        extraEpoch++;
+        synchronized (extraProcs) {
+            for (int i = 0; i < extraProcs.size(); i++) {
+                try { extraProcs.get(i).destroy(); } catch (Throwable ignored) {}
+            }
+            extraProcs.clear();
+        }
+    }
+
+    /** 主配置 + 全部附加配置的文本，供通知统计「几条隧道同时运行」。 */
+    private java.util.List<String> allConfigTexts() {
+        java.util.ArrayList<String> out = new java.util.ArrayList<String>();
+        out.add(Config.readCurrent(this));
+        synchronized (extraCfgPaths) {
+            for (int i = 0; i < extraCfgPaths.size(); i++) {
+                try { out.add(readFile(new File(extraCfgPaths.get(i)))); }
+                catch (Exception ignored) {}
+            }
+        }
+        return out;
+    }
+    private int totalProxyCount() {
+        int n = 0;
+        java.util.List<String> all = allConfigTexts();
+        for (int i = 0; i < all.size(); i++) n += Config.proxyCount(all.get(i));
+        return n;
+    }
+    private String allProxyNamesLine() {
+        java.util.ArrayList<String> names = new java.util.ArrayList<String>();
+        java.util.List<String> all = allConfigTexts();
+        for (int i = 0; i < all.size(); i++) {
+            String[] pn = Config.proxyNames(all.get(i));
+            for (int q = 0; q < pn.length; q++)
+                if (!names.contains(pn[q])) names.add(pn[q]);
+        }
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < names.size(); i++) {
+            if (i > 0) b.append(" / ");
+            b.append(names.get(i));
+        }
+        return b.toString();
+    }
     private void stopTunnel() {
+        stopExtraProcesses();
+
         Process p = proc;
         if (p != null) {
             p.destroy();
@@ -581,9 +702,11 @@ public class FrpService extends Service {
 
     static void append(Context c, String s) {
         try {
+            String ts = new java.text.SimpleDateFormat("yyyy/MM/dd HH:mm:ss",
+                    java.util.Locale.getDefault()).format(new java.util.Date());
             FileOutputStream fos = new FileOutputStream(
-                    new File(c.getFilesDir(), "runtime.log"), true);
-            fos.write((s + "\n").getBytes("UTF-8"));
+                    new File(c.getFilesDir(), "runtime_chm.log"), true);
+            fos.write((ts + "  I  内核  " + s + "\n").getBytes("UTF-8"));
             fos.close();
         } catch (Exception ignored) {}
     }
@@ -648,7 +771,7 @@ public class FrpService extends Service {
         String uptime = running ? FrpService.uptime() : "—";
         String watchdog = sp.getBoolean("watchdog", true)
                 ? "开启 · 上限 " + maxRestart(this) + " 次" : "关闭";
-        int proxyCount = Config.proxyCount(cfg);
+        int proxyCount = totalProxyCount();
         final int density = sp.getInt("notifyDensity", 0);  // 0紧凑 1标准 2全量
         final boolean silentMode = Privacy.silent(this);
 
@@ -754,19 +877,18 @@ public class FrpService extends Service {
             big.append("地址  ").append(host.length() > 0 ? host : "—").append('\n');
             big.append("实时  ↑ ").append(up).append("   ↓ ").append(down);
             if (proxyCount > 1) {
-                String[] pn = Config.proxyNames(cfg);
-                int show = Math.min(3, pn.length);
-                big.append('\n').append("多隧道  ");
-                for (int q = 0; q < show; q++)
-                    big.append(q > 0 ? " / " : "").append(pn[q]);
-                if (pn.length > show) big.append("  +").append(pn.length - show);
+                String apn = allProxyNamesLine();
+                if (apn.length() > 0) big.append('\n').append("多隧道  ").append(apn);
             }
         } else {
             boolean f = density == 2;
             if (NotifyFields.has(fields, "state"))
                 big.append(state).append(" · 已运行 ").append(uptime).append('\n');
-            if (proxyCount > 1)
+            if (proxyCount > 1) {
                 big.append("条数  ").append(proxyCount).append(" 条隧道同时运行\n");
+                String apn2 = allProxyNamesLine();
+                if (apn2.length() > 0) big.append("全部隧道  ").append(apn2).append('\n');
+            }
             if (NotifyFields.has(fields, "tunnel"))
                 big.append("隧道  ").append(name.length() > 0 ? name : "—").append('\n');
             if (NotifyFields.has(fields, "node"))

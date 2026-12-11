@@ -42,11 +42,17 @@ public final class Privacy {
     /** 在最近任务列表里隐藏/恢复。返回是否设置成功。 */
     public static boolean applyRecents(Activity a) { return false; }
 
-    /** 通知里显示的域名：打码时只保留长度提示，不泄露真实地址。 */
-    public static String endpoint(Context c, String real) { return ""; }
+    /** 通知里显示的域名：打码时只保留长度提示，不泄露真实地址；默认原样返回真实值。 */
+    public static String endpoint(Context c, String real) {
+        if (real == null) return "";
+        return mask(c) ? "••••" : real;
+    }
 
-    /** 通知里显示的隧道名。 */
-    public static String tunnelName(Context c, String real) { return ""; }
+    /** 通知里显示的隧道名：默认原样返回真实值。 */
+    public static String tunnelName(Context c, String real) {
+        if (real == null) return "";
+        return mask(c) ? "••••" : real;
+    }
 
     public static int visibility(Context c) { return 0; }
 
