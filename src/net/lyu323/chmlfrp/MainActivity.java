@@ -99,6 +99,7 @@ public class MainActivity extends Activity {
     private String webTitle = "";
     private org.json.JSONObject webBound = null;
     private static final int REQ_WEB_HTML = 1001;
+    private static final int REQ_WEB_FILES = 1002;
     private AlertDialog bindPopup;
     private String officialSyncAt = "";
     private Toast lastToast;
@@ -164,6 +165,8 @@ public class MainActivity extends Activity {
         super.onActivityResult(req, res, data);
         if (req == REQ_WEB_HTML && res == RESULT_OK && data != null && data.getData() != null)
             importWebHtml(data.getData());
+        if (req == REQ_WEB_FILES && res == RESULT_OK && data != null)
+            importWebFiles(data);
     }
     @Override protected void onResume() {
         super.onResume();
@@ -505,12 +508,23 @@ public class MainActivity extends Activity {
         meta.append(meta.length() > 0 ? "  \u00b7  " : "").append("\u8fde\u63a5 ")
              .append(c.conn.length() > 0 ? c.conn : "0");
         card.addView(kv("本地地址", localFull.length() > 0 ? localFull : "—"), lp(0, 9));
-        String stateLine = "官方 " + off
-                + "  ·  本机 " + (c.local.length() > 0
-                        ? shortState(c.local) : (c.running ? "运行中" : "未运行"))
-                + "  ·  连接 " + (c.conn.length() > 0 ? c.conn : "0")
+        String stateLine = "官方 " + off + "  ·  本机 "
+                + (c.local.length() > 0 ? shortState(c.local) : (c.running ? "运行中" : "未运行"))
                 + (officialSyncAt.length() > 0 ? "  ·  " + officialSyncAt : "");
         card.addView(kv("状态", stateLine), lp(0, 4));
+        String pb = probeBadge();
+        if (c.running && pb.startsWith("⚠")) {
+            TextView pw = sub(pb + "  ·  " + probeMsg() + "  ·  点此重新校准", 11);
+            pw.setTextColor(0xFFC05A76); pw.setSingleLine(false);
+            pw.setPadding(dp(11), dp(9), dp(11), dp(9));
+            GradientDrawable pg = new GradientDrawable();
+            pg.setColor(0xFFFDEEF2); pg.setCornerRadius(dp(11)); pg.setStroke(1, 0xFFF3D6DF);
+            pw.setBackground(pg);
+            pw.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { recalibrate(c); }
+            });
+            card.addView(pw, lp(0, 8));
+        }
         if ("本机运行中".equals(c.local) && !"在线".equals(off)) {
             TextView warn = sub("⚠  本机已启动，官方仍显示离线  ·  点此重新校准", 11);
             warn.setTextColor(0xFFC05A76);
@@ -1995,8 +2009,10 @@ public class MainActivity extends Activity {
         toolsBoxV.addView(h1, lp(0, 16));
         LinearLayout c1 = card(null);
         LinearLayout sr = row(null); sr.setGravity(Gravity.CENTER_VERTICAL);
-        webStateV = title(run ? "● 运行中（前台服务常驻）" : "○ 未运行", 14, true);
-        webStateV.setTextColor(run ? 0xFF3E9B6C : MUTED);
+        webStateV = title(webTruth(), 13, true);
+        String badge = probeBadge();
+        webStateV.setTextColor(run ? (badge.startsWith("⚠") ? 0xFFC05A76 : 0xFF3E9B6C) : MUTED);
+        webStateV.setSingleLine(false);
         sr.addView(webStateV, new LinearLayout.LayoutParams(0, WRAP, 1));
         sr.addView(sub("端口 " + webPort, 12), new LinearLayout.LayoutParams(WRAP, WRAP));
         c1.addView(sr, new LinearLayout.LayoutParams(MATCH, WRAP));
@@ -2043,7 +2059,14 @@ public class MainActivity extends Activity {
                 + (net.lyu323.chmlfrp.BuiltinWeb.lastPath().length() > 0 ? net.lyu323.chmlfrp.BuiltinWeb.lastPath() : "—")
                 + " " + net.lyu323.chmlfrp.BuiltinWeb.lastTime(), 11);
         c1.addView(webHitV, lp(0, 6));
-        c1.addView(sub("网站跑在前台服务里，切后台 / 锁屏仍可访问；通知栏会显示运行状态。", 10), lp(0, 10));
+        String tp = probeMsg();
+        if (tp.length() > 0) {
+            TextView pv = sub("探活：" + tp, 10);
+            pv.setTextColor(0xFFB8657C); pv.setSingleLine(false);
+            c1.addView(pv, lp(0, 6));
+        }
+        c1.addView(sub("前台服务常驻；每 3 秒探本地、8 秒探公网，状态不靠猜。"
+                + "若节点返回「页面不存在」，通常是隧道未注册或域名与配置不一致，可点隧道卡重新校准。", 10), lp(0, 8));
         toolsBoxV.addView(c1, lp(0, 10));
 
         // ---------------------------------------------------------- 网站内容：可编辑 / 可上传 / 可恢复
@@ -2073,6 +2096,104 @@ public class MainActivity extends Activity {
         cc.addView(sub("支持在线改 HTML，或从文件管理器上传自己的 .html；内容保存在本机，重启 App 不丢。\n"
                 + "页面里可用 {{TITLE}} {{PORT}} {{HITS}} {{LASTPATH}} {{TIME}} {{LAN}} {{BOUND}} 占位符显示真值。", 10), lp(0, 10));
         toolsBoxV.addView(cc, lp(0, 10));
+        // ---------------------------------------------------------- 第十八步：模板
+        TextView ht = title("网站模板", 14, true); ht.setTextColor(ACCENT);
+        toolsBoxV.addView(ht, lp(0, 20));
+        LinearLayout ct = card(null);
+        ct.addView(title("当前：" + net.lyu323.chmlfrp.BuiltinWeb.templateLabel(MainActivity.this)
+                + (net.lyu323.chmlfrp.BuiltinWeb.hasCustom(MainActivity.this) ? "（自定义 HTML 优先）" : ""), 12, false), lp(0, 0));
+        ct.addView(hair(10));
+        String[] tns = net.lyu323.chmlfrp.BuiltinWeb.templateNames();
+        LinearLayout tr1 = row(null);
+        for (int q = 0; q < 2; q++) {
+            final int ti = q;
+            tr1.addView(btn(tns[q], net.lyu323.chmlfrp.BuiltinWeb.template(MainActivity.this) == q, new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    net.lyu323.chmlfrp.BuiltinWeb.setTemplate(MainActivity.this, ti);
+                    logEx("网站", "I", "切换模板 · " + tns[ti]);
+                    toast("已切换：" + tns[ti]);
+                    renderTools();
+                }
+            }), lpw());
+        }
+        ct.addView(tr1, new LinearLayout.LayoutParams(MATCH, WRAP));
+        LinearLayout tr2 = row(null);
+        for (int q = 2; q < 4; q++) {
+            final int ti = q;
+            tr2.addView(btn(tns[q], net.lyu323.chmlfrp.BuiltinWeb.template(MainActivity.this) == q, new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    net.lyu323.chmlfrp.BuiltinWeb.setTemplate(MainActivity.this, ti);
+                    logEx("网站", "I", "切换模板 · " + tns[ti]);
+                    toast("已切换：" + tns[ti]);
+                    renderTools();
+                }
+            }), lpw());
+        }
+        ct.addView(tr2, new LinearLayout.LayoutParams(MATCH, WRAP));
+        ct.addView(sub("切换模板会清除自定义 HTML；模板页仍支持 {{TITLE}} {{PORT}} {{HITS}} "
+                + "{{LAN}} {{BOUND}} 占位符，下载模板另有 {{FILES}}。", 10), lp(0, 10));
+        toolsBoxV.addView(ct, lp(0, 10));
+
+        // ---------------------------------------------------------- 第十八步：只读下载站
+        TextView hf = title("下载文件（访客只读）", 14, true); hf.setTextColor(ACCENT);
+        toolsBoxV.addView(hf, lp(0, 20));
+        LinearLayout cf = card(null);
+        java.io.File[] wfs = net.lyu323.chmlfrp.BuiltinWeb.files(MainActivity.this);
+        long total = 0;
+        for (int q = 0; q < wfs.length; q++) total += wfs[q].length();
+        cf.addView(title("已放入 " + wfs.length + " 个文件 · 共 " + net.lyu323.chmlfrp.BuiltinWeb.fileSize(total), 12, false), lp(0, 0));
+        cf.addView(hair(10));
+        if (wfs.length == 0) {
+            cf.addView(sub("还没有文件。点「放入文件」从本机选择，访客打开网站就能下载。", 11), lp(0, 6));
+        } else {
+            for (int q = 0; q < wfs.length && q < 24; q++) {
+                final java.io.File wf = wfs[q];
+                LinearLayout fr = row(null); fr.setGravity(Gravity.CENTER_VERTICAL);
+                TextView fn = sub(wf.getName() + "  ·  " + net.lyu323.chmlfrp.BuiltinWeb.fileSize(wf.length()), 11);
+                fn.setSingleLine(true);
+                fn.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                fr.addView(fn, new LinearLayout.LayoutParams(0, WRAP, 1));
+                TextView del = new TextView(MainActivity.this);
+                del.setText("移除"); del.setTextSize(12); del.setTextColor(ACCENT);
+                del.setPadding(dp(12), dp(7), dp(4), dp(7));
+                del.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        net.lyu323.chmlfrp.BuiltinWeb.removeFile(MainActivity.this, wf.getName());
+                        logEx("网站", "I", "移除可下载文件 · " + wf.getName());
+                        renderTools();
+                    }
+                });
+                fr.addView(del, new LinearLayout.LayoutParams(WRAP, WRAP));
+                cf.addView(fr, lp(0, 3));
+            }
+            if (wfs.length > 24) cf.addView(sub("…还有 " + (wfs.length - 24) + " 个", 10), lp(0, 4));
+        }
+        LinearLayout fr1 = row(null);
+        fr1.addView(btn("放入文件", true, new View.OnClickListener() {
+            @Override public void onClick(View v) { pickWebFiles(); }
+        }), lpw());
+        fr1.addView(btn("打开下载页", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { openUrl("http://127.0.0.1:" + webPort); }
+        }), lpw());
+        cf.addView(fr1, new LinearLayout.LayoutParams(MATCH, WRAP));
+        LinearLayout fr2 = row(null);
+        fr2.addView(btn("清空文件", false, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                int n = net.lyu323.chmlfrp.BuiltinWeb.clearFiles(MainActivity.this);
+                logEx("网站", "I", "清空可下载文件 · " + n + " 个");
+                toast("已清空 " + n + " 个"); renderTools();
+            }
+        }), lpw());
+        fr2.addView(btn("复制下载地址", false, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                copy("http://127.0.0.1:" + webPort); toast("已复制本机地址");
+            }
+        }), lpw());
+        cf.addView(fr2, new LinearLayout.LayoutParams(MATCH, WRAP));
+        cf.addView(sub("选「文件下载站」模板后，访客打开网站就能看到文件列表并下载；"
+                + "服务端只接受 GET/HEAD，POST/PUT/DELETE 一律 405，别人只能下载、不能放文件。", 10), lp(0, 10));
+        toolsBoxV.addView(cf, lp(0, 10));
+
 
         // ---------------------------------------------------------- 绑定隧道（测试）
         TextView h2 = title("绑定隧道（测试）", 14, true); h2.setTextColor(ACCENT);
@@ -2112,8 +2233,10 @@ public class MainActivity extends Activity {
 
     // ---------------------------------------------------------------- 内置网站：交给前台服务
     private String webSourceText() {
-        if (!net.lyu323.chmlfrp.BuiltinWeb.hasCustom(this)) return "内置默认页";
-        return "自定义 HTML · " + net.lyu323.chmlfrp.BuiltinWeb.loadHtml(this).length() + " 字符";
+        String t = net.lyu323.chmlfrp.BuiltinWeb.templateLabel(this);
+        if (net.lyu323.chmlfrp.BuiltinWeb.hasCustom(this))
+            return "自定义 HTML 优先 · " + net.lyu323.chmlfrp.BuiltinWeb.loadHtml(this).length() + " 字符（切模板可清除）";
+        return "模板：" + t;
     }
     private void toggleWeb() {
         if (net.lyu323.chmlfrp.BuiltinWeb.isRunning()) { stopWeb(); }
@@ -3025,6 +3148,105 @@ public class MainActivity extends Activity {
         String x = s.replace("本机", "").replace("  ·  ", "·").trim();
         return x.length() > 22 ? x.substring(0, 22) + "…" : x;
     }
+    /** 第十八步：前台服务探活的真实结果，客户端不再无条件显示「运行中」。 */
+    private String probePublic() {
+        try { return getSharedPreferences("chmlfrp", MODE_PRIVATE).getString("probePublic", ""); }
+        catch (Throwable t) { return ""; }
+    }
+    private String probeLocal() {
+        try { return getSharedPreferences("chmlfrp", MODE_PRIVATE).getString("probeLocal", ""); }
+        catch (Throwable t) { return ""; }
+    }
+    private String probeMsg() {
+        try { return getSharedPreferences("chmlfrp", MODE_PRIVATE).getString("probeMsg", ""); }
+        catch (Throwable t) { return ""; }
+    }
+    private String probeBadge() {
+        String p = probePublic(), l = probeLocal();
+        if ("404".equals(p)) return "⚠ 公网未连通";
+        if ("fail".equals(p)) return "⚠ 公网无响应";
+        if ("fail".equals(l)) return "⚠ 本地服务无响应";
+        if ("ok".equals(p)) return "✓ 公网可访问";
+        return "";
+    }
+    private String webTruth() {
+        if (!net.lyu323.chmlfrp.BuiltinWeb.isRunning()) return "○ 未运行";
+        String p = probePublic(), l = probeLocal();
+        if ("404".equals(p)) return "⚠ 隧道在线但公网返回「页面不存在」";
+        if ("fail".equals(p)) return "⚠ 隧道在线但公网无响应";
+        if ("fail".equals(l)) return "⚠ 内置网站端口未响应";
+        if ("ok".equals(p)) return "✓ 本地与公网均可访问";
+        if ("stopped".equals(l)) return "● 运行中（未启用内置网站）";
+        return "● 运行中（正在探活…）";
+    }
+
+    /** 机主放入可下载文件：支持多选，文件名安全化后落到 web_files。 */
+    private void pickWebFiles() {
+        try {
+            Intent it = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            it.addCategory(Intent.CATEGORY_OPENABLE);
+            it.setType("*/*");
+            it.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            startActivityForResult(it, REQ_WEB_FILES);
+        } catch (Throwable t) {
+            try {
+                Intent it2 = new Intent(Intent.ACTION_GET_CONTENT);
+                it2.addCategory(Intent.CATEGORY_OPENABLE); it2.setType("*/*");
+                it2.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                startActivityForResult(it2, REQ_WEB_FILES);
+            } catch (Throwable e) { toast("无法打开文件管理器"); }
+        }
+    }
+    private void importWebFiles(Intent data) {
+        int ok = 0, fail = 0;
+        try {
+            java.util.ArrayList<Uri> us = new java.util.ArrayList<Uri>();
+            if (data.getClipData() != null) {
+                android.content.ClipData cd = data.getClipData();
+                for (int i = 0; i < cd.getItemCount(); i++) us.add(cd.getItemAt(i).getUri());
+            } else if (data.getData() != null) us.add(data.getData());
+            for (int i = 0; i < us.size(); i++) {
+                Uri u = us.get(i);
+                String nm = "文件" + (i + 1);
+                try {
+                    android.database.Cursor cur = getContentResolver().query(u, null, null, null, null);
+                    if (cur != null) {
+                        int k = cur.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                        if (k >= 0 && cur.moveToFirst()) {
+                            String v = cur.getString(k);
+                            if (v != null && v.length() > 0) nm = v;
+                        }
+                        cur.close();
+                    }
+                } catch (Throwable ignored) {
+                    if (u.getLastPathSegment() != null) nm = u.getLastPathSegment();
+                }
+                try {
+                    java.io.InputStream is = getContentResolver().openInputStream(u);
+                    java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                    byte[] buf = new byte[8192]; int n;
+                    while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+                    is.close();
+                    if (net.lyu323.chmlfrp.BuiltinWeb.addFile(MainActivity.this, nm, bos.toByteArray()).length() > 0) ok++;
+                    else fail++;
+                } catch (Throwable t) { fail++; }
+            }
+        } catch (Throwable ignored) {}
+        logEx("网站", "I", "放入可下载文件 · 成功 " + ok + " · 失败 " + fail
+                + " · 当前共 " + net.lyu323.chmlfrp.BuiltinWeb.files(MainActivity.this).length + " 个");
+        toast("已放入 " + ok + " 个文件" + (fail > 0 ? "，失败 " + fail : ""));
+        renderTools();
+    }
+
+    /** 停止后清掉 per-tunnel 通知元数据，避免通知栏残留旧隧道卡片。 */
+    private void clearNotifyMeta() {
+        try {
+            getSharedPreferences("chmlfrp", MODE_PRIVATE).edit()
+                    .remove("activeTunnelMeta").putString("probePublic", "skip")
+                    .putString("probeMsg", "隧道未运行").commit();
+        } catch (Throwable ignored) {}
+    }
+
     private String nowHms() {
         return new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
                 .format(new java.util.Date());
@@ -3209,6 +3431,7 @@ public class MainActivity extends Activity {
                     conns = new StringBuilder(), states = new StringBuilder(),
                     addrs = new StringBuilder();
             String first = "";
+            org.json.JSONArray metaArr = new org.json.JSONArray();
             for (int i = 0; i < list.size(); i++) {
                 Card c = list.get(i);
                 if (i > 0) {
@@ -3221,6 +3444,15 @@ public class MainActivity extends Activity {
                 types.append(c.type.length() > 0 ? c.type.toUpperCase() : "—");
                 conns.append(c.conn.length() > 0 ? c.conn : "0");
                 states.append(c.official.length() > 0 ? c.official : "未知");
+                try {
+                    org.json.JSONObject mo = new org.json.JSONObject();
+                    mo.put("id", c.id).put("name", c.name).put("src", c.src)
+                      .put("node", c.node).put("type", c.type)
+                      .put("local", c.extra.split("  \u00b7")[0].trim())
+                      .put("domain", c.domain).put("conns", c.conn)
+                      .put("official", c.official);
+                    metaArr.put(mo);
+                } catch (Throwable ignored) {}
                 if (c.domain.length() > 0) {
                     if (addrs.length() > 0) addrs.append(" / ");
                     addrs.append(c.domain);
@@ -3241,6 +3473,7 @@ public class MainActivity extends Activity {
                 .putString("customEndpoint", first)
                 .putString("tunnelDomain", first)
                 .putString("tunnelAddrAll", addrs.toString())
+                .putString("activeTunnelMeta", metaArr.toString())
                 .commit();
         } catch (Throwable ignored) {}
     }
@@ -4177,6 +4410,7 @@ public class MainActivity extends Activity {
     }
     /** 全部停止：停服务 + 清已启动集合 + 删附加配置 + 通知元数据复位。 */
     private void stopChmAll() {
+        clearNotifyMeta();
         try {
             startService(new Intent(this, FrpService.class).setAction(FrpService.ACTION_STOP));
             darkToast("ChmlFrp 已停止");

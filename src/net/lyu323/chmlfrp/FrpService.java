@@ -127,7 +127,7 @@ public class FrpService extends Service {
 
         // 进程被回收后 START_STICKY 重启：按落盘状态恢复内置网站，不误拉隧道
         if (intent == null && net.lyu323.chmlfrp.BuiltinWeb.restore(this)) {
-            try { startForeground(1, buildNotification()); } catch (Throwable ignored) {}
+            try { startForeground(1, frontNotification()); } catch (Throwable ignored) {}
             return START_STICKY;
         }
         if (ACTION_WEB_START.equals(action)) {
@@ -136,7 +136,7 @@ public class FrpService extends Service {
             String t = intent.getStringExtra("webTitle");
             String bd = intent.getStringExtra("webBound");
             boolean ok = net.lyu323.chmlfrp.BuiltinWeb.start(this, p, t, bd);
-            try { startForeground(1, buildNotification()); } catch (Throwable ignored) {}
+            try { startForeground(1, frontNotification()); } catch (Throwable ignored) {}
             append(this, "[网站] 前台服务 " + (ok ? "已拉起" : "启动失败") + " · 端口 " + p);
             return START_STICKY;
         }
@@ -147,18 +147,19 @@ public class FrpService extends Service {
                 try { stopForeground(true); } catch (Throwable ignored) {}
                 stopSelf();
             } else {
-                try { startForeground(1, buildNotification()); } catch (Throwable ignored) {}
+                try { startForeground(1, frontNotification()); } catch (Throwable ignored) {}
             }
             return START_NOT_STICKY;
         }
         if (ACTION_WEB_RELOAD.equals(action)) {
-            try { startForeground(1, buildNotification()); } catch (Throwable ignored) {}
+            try { startForeground(1, frontNotification()); } catch (Throwable ignored) {}
             return START_NOT_STICKY;
         }
 
         if (ACTION_STOP.equals(action)) {
             epoch++;
             userStopped = true;
+            cancelTunnelNotifications();
             lastError = "";
             guardStartedAt = 0;
             reconnectAttempt = 0;
@@ -167,7 +168,7 @@ public class FrpService extends Service {
             stopTunnel();
             Traffic.finish(this);
             if (net.lyu323.chmlfrp.BuiltinWeb.isRunning()) {
-                try { startForeground(1, buildNotification()); } catch (Throwable ignored) {}
+                try { startForeground(1, frontNotification()); } catch (Throwable ignored) {}
                 append(this, "[网站] 隧道已停，内置网站保持运行");
                 return START_NOT_STICKY;
             }
@@ -191,14 +192,14 @@ public class FrpService extends Service {
             try {
                 if (!(running || waiting)) {
                     // 满足 startForegroundService 的前台要求后立即收掉，避免残留通知
-                    startForeground(1, buildNotification());
+                    startForeground(1, frontNotification());
                     stopForeground(true);
                     stopSelf();
                     return START_NOT_STICKY;
                 }
                 NotificationManager nm = (NotificationManager)
                         getSystemService(Context.NOTIFICATION_SERVICE);
-                nm.notify(1, buildNotification());
+                refreshFront();
             } catch (Exception ignored) {}
             return START_NOT_STICKY;
         }
@@ -231,7 +232,7 @@ public class FrpService extends Service {
                     .commit();
         }
         Traffic.begin(this);
-        startForeground(1, buildNotification());
+        startForeground(1, frontNotification());
 
         // 进程正在跑 / 正在启动时忽略重复请求，避免把正常隧道杀掉重启
         if (running || starting) {
@@ -287,9 +288,7 @@ public class FrpService extends Service {
                     try { Thread.sleep(1000); } catch (Exception e) { break; }
                     if (my != epoch || userStopped) break;
                     try {
-                        NotificationManager nm = (NotificationManager)
-                                getSystemService(Context.NOTIFICATION_SERVICE);
-                        nm.notify(1, buildNotification());
+                        notifyTunnels();
                     } catch (Exception ignored) {}
                 }
             }
@@ -350,7 +349,7 @@ public class FrpService extends Service {
                     try {
                         NotificationManager nmx = (NotificationManager)
                                 getSystemService(Context.NOTIFICATION_SERVICE);
-                        nmx.notify(1, buildNotification());
+                        nmx.notify(1, frontNotification());
                         stopForeground(false);   // 保留失败通知，用户能看到原因
                     } catch (Throwable tx) { stopForeground(true); }
                 } else {
@@ -906,6 +905,210 @@ public class FrpService extends Service {
             return "其他（" + n.getTypeName() + "）";
         } catch (Exception e) { return "未知"; }
     }
+
+
+    // ============================================================ 第十八步：一条隧道一条通知 + 真实探活
+    private static final int NOTIFY_TUNNEL_BASE = 3001;
+    private static volatile long lastLocalProbeAt = 0L, lastPublicProbeAt = 0L;
+
+    private static org.json.JSONArray tunnelMeta(Context c) {
+        try { return new org.json.JSONArray(prefs(c).getString("activeTunnelMeta", "[]")); }
+        catch (Throwable t) { return new org.json.JSONArray(); }
+    }
+    private static String metaStr(org.json.JSONObject o, String k) {
+        if (o == null) return "";
+        String v = o.optString(k, "");
+        return v == null ? "" : v.trim();
+    }
+    private static String firstDomain(Context c) {
+        org.json.JSONArray a = tunnelMeta(c);
+        for (int i = 0; i < a.length(); i++) {
+            String d = metaStr(a.optJSONObject(i), "domain");
+            if (d.length() > 0 && d.contains(".")) return d;
+        }
+        return prefs(c).getString("tunnelDomain", "").trim();
+    }
+
+    /** 前台通知只放第一条隧道；其余隧道各自一条，避免把所有信息堆在一张卡里。 */
+    private Notification frontNotification() {
+        org.json.JSONArray a = tunnelMeta(this);
+        if (a.length() > 0) {
+            try { return buildTunnelNotification(a.optJSONObject(0), 0); }
+            catch (Throwable ignored) {}
+        }
+        return buildNotification();
+    }
+    private void refreshFront() {
+        try {
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            nm.notify(1, frontNotification());
+        } catch (Throwable ignored) {}
+    }
+    private void notifyTunnels() {
+        try {
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            org.json.JSONArray a = tunnelMeta(this);
+            if (a.length() == 0) { refreshFront(); }
+            else {
+                for (int i = 0; i < a.length(); i++) {
+                    try {
+                        nm.notify(i == 0 ? 1 : NOTIFY_TUNNEL_BASE + i,
+                                buildTunnelNotification(a.optJSONObject(i), i));
+                    } catch (Throwable ignored) {}
+                }
+                for (int j = a.length(); j < a.length() + 8; j++) nm.cancel(NOTIFY_TUNNEL_BASE + j);
+            }
+        } catch (Throwable ignored) {}
+        probeWeb(this);
+    }
+    private void cancelTunnelNotifications() {
+        try {
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            for (int j = 0; j < 16; j++) nm.cancel(NOTIFY_TUNNEL_BASE + j);
+        } catch (Throwable ignored) {}
+    }
+
+    /** 单条隧道通知：标题只写这一条，展开最多 7 行，不再出现「多隧道 / 全部地址」聚合块。 */
+    private Notification buildTunnelNotification(org.json.JSONObject t, int idx) {
+        SharedPreferences p = prefs(this);
+        String id = metaStr(t, "id"), name = metaStr(t, "name");
+        String node = metaStr(t, "node"), type = metaStr(t, "type");
+        String local = metaStr(t, "local"), dom = metaStr(t, "domain");
+        String src = metaStr(t, "src");
+        if (src.length() == 0) src = "CHM";
+        if (name.length() == 0) name = "隧道 " + (idx + 1);
+
+        String pl = p.getString("probeLocal", "");
+        String pp = p.getString("probePublic", "");
+        String pm = p.getString("probeMsg", "");
+        String ph = phase();
+        String badge = "", diag = "";
+        if ("404".equals(pp)) { badge = "⚠ 公网未连通"; diag = pm; }
+        else if ("fail".equals(pp) && dom.length() > 0) { badge = "⚠ 公网无响应"; diag = pm; }
+        else if ("fail".equals(pl)) { badge = "⚠ 本地服务无响应"; diag = "内置网站端口未响应 /__launcher_ping"; }
+        if (isFailed()) { badge = "✕ 启动失败"; diag = lastError; }
+
+        String ttl = (id.length() > 0 ? "#" + id + "  " : "") + name + "  ·  " + src;
+        String line = (badge.length() > 0 ? badge : ph)
+                + (isBusy() ? "  ·  已运行 " + guardUptime() : "");
+        if (diag.length() == 0 && dom.length() > 0) line = line + "  ·  " + dom;
+
+        final boolean binaryUnit = p.getBoolean("binaryUnits", true);
+        String up = Units.speed(Traffic.txSpeed, binaryUnit);
+        String down = Units.speed(Traffic.rxSpeed, binaryUnit);
+        String watchdog = p.getBoolean("watchdog", true)
+                ? "开启 · 上限 " + maxRestart(this) + " 次" : "关闭";
+        StringBuilder big = new StringBuilder();
+        big.append("状态  ").append(badge.length() > 0 ? badge : ph);
+        if (isBusy()) big.append("  ·  已运行 ").append(guardUptime());
+        big.append('\n');
+        big.append("节点  ").append(node.length() > 0 ? node : "—")
+           .append("  ·  ").append(type.length() > 0 ? type : "—").append('\n');
+        big.append("本地  ").append(local.length() > 0 ? local : "—").append('\n');
+        big.append("公网  ").append(dom.length() > 0 ? dom : "—").append('\n');
+        big.append("实时  ↑ ").append(up).append("   ↓ ").append(down).append('\n');
+        big.append("守护  ").append(watchdog).append('\n');
+        if (guardStartedAt > 0) big.append("开始  ").append(guardStartText()).append('\n');
+        if (diag.length() > 0) big.append("诊断  ").append(diag).append('\n');
+
+        Notification.Builder b;
+        if (Build.VERSION.SDK_INT >= 26) b = new Notification.Builder(this, "frp");
+        else b = new Notification.Builder(this);
+        android.graphics.drawable.Icon ic = NotifyIcon.create(this);
+        if (ic != null) b.setSmallIcon(ic);
+        else b.setSmallIcon(android.R.drawable.stat_sys_upload);
+        b.setColor(Ui.BLUE);
+        if (Build.VERSION.SDK_INT >= 26 && !Ui.DARK && !Ui.GLASS && !Privacy.silent(this))
+            b.setColorized(true);
+        Intent back = new Intent(this, MainActivity.class);
+        PendingIntent pi = PendingIntent.getActivity(this, 100 + idx, back,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        b.setContentTitle(ttl).setContentText(line).setContentIntent(pi)
+                .setOngoing(!isFailed()).setOnlyAlertOnce(true)
+                .setVisibility(Notification.VISIBILITY_PUBLIC);
+        if (guardStartedAt > 0) {
+            b.setWhen(guardStartedAt).setShowWhen(true);
+            b.setSubText("开始 " + guardStartShort() + "  ·  已运行 " + guardUptime());
+        }
+        b.setStyle(new Notification.BigTextStyle()
+                .setBigContentTitle(ttl)
+                .setSummaryText(dom.length() > 0 ? dom : name)
+                .bigText(styledBig(big.toString().trim())));
+        // 每条通知只给三个动作：打开这条的地址 / 停止 / 复制全部
+        if (dom.length() > 0) {
+            try {
+                Intent v = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(
+                        dom.contains(".") ? "http://" + dom : dom));
+                v.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                b.addAction(android.R.drawable.ic_menu_view, "打开地址",
+                        PendingIntent.getActivity(this, 200 + idx, v,
+                                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+            } catch (Throwable ignored) {}
+        }
+        b.addAction(android.R.drawable.ic_media_pause, "停止",
+                PendingIntent.getService(this, 300 + idx,
+                        new Intent(this, FrpService.class).setAction(ACTION_STOP),
+                        PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+        b.addAction(android.R.drawable.ic_menu_share, "复制全部",
+                PendingIntent.getBroadcast(this, 400 + idx,
+                        new Intent(this, ActionReceiver.class).setAction(ActionReceiver.ACTION_COPY_ALL),
+                        PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+        return b.build();
+    }
+
+    /** 真实探活：本地 3 秒一次、公网 8 秒一次，结果落盘给客户端与通知读。 */
+    private static void probeWeb(Context c) {
+        long now = System.currentTimeMillis();
+        SharedPreferences p = prefs(c);
+        if (now - lastLocalProbeAt > 3000) {
+            lastLocalProbeAt = now;
+            String v = net.lyu323.chmlfrp.BuiltinWeb.isRunning()
+                    ? httpPing("http://127.0.0.1:" + net.lyu323.chmlfrp.BuiltinWeb.port() + "/__launcher_ping", 1500)
+                    : "STOPPED";
+            p.edit().putString("probeLocal",
+                    v.contains(net.lyu323.chmlfrp.BuiltinWeb.PING_BODY) ? "ok" : (v.equals("STOPPED") ? "stopped" : "fail"))
+                    .putLong("probeAt", now).commit();
+        }
+        if (now - lastPublicProbeAt > 8000) {
+            lastPublicProbeAt = now;
+            String dom = firstDomain(c);
+            String st = "skip", msg = "";
+            if (!isBusy()) { st = "skip"; msg = "隧道未运行，跳过公网探活"; }
+            else if (dom.length() == 0 || !dom.contains(".")) {
+                msg = "该隧道没有公网域名（端口型或未返回 dorp）";
+            } else if (!net.lyu323.chmlfrp.BuiltinWeb.isRunning()) {
+                st = "skip"; msg = "内置网站未启动，跳过公网探活";
+            } else {
+                String v = httpPing("http://" + dom + "/__launcher_ping", 3500);
+                if (v.contains(net.lyu323.chmlfrp.BuiltinWeb.PING_BODY)) { st = "ok"; msg = "公网可访问 · " + dom; }
+                else if (v.contains("页面不存在") || v.contains("Powered by ChmlFrp")) {
+                    st = "404"; msg = "节点返回「页面不存在」· 隧道未注册 / 域名与配置不一致";
+                } else { st = "fail"; msg = "公网无响应 · " + (v.length() > 70 ? v.substring(0, 70) : v); }
+            }
+            p.edit().putString("probePublic", st).putString("probeMsg", msg)
+                    .putLong("probeAt", now).commit();
+        }
+    }
+    /** 返回响应正文（最多 4KB）或 ERR:xxx。绝不抛异常。 */
+    private static String httpPing(String url, int timeout) {
+        java.net.HttpURLConnection c = null;
+        try {
+            c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+            c.setConnectTimeout(timeout); c.setReadTimeout(timeout);
+            c.setRequestMethod("GET");
+            c.setRequestProperty("User-Agent", "LauncherProbe/1.0");
+            c.setInstanceFollowRedirects(true);
+            java.io.InputStream is = c.getResponseCode() >= 400 ? c.getErrorStream() : c.getInputStream();
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[1024]; int n, total = 0;
+            while ((n = is.read(buf)) > 0 && total < 4096) { bos.write(buf, 0, n); total += n; }
+            is.close();
+            return new String(bos.toByteArray(), "UTF-8");
+        } catch (Throwable t) {
+            return "ERR:" + (t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage());
+        } finally { if (c != null) try { c.disconnect(); } catch (Throwable ignored) {} }
+    }
+    // ============================================================ 第十八步结束
 
     private Notification buildNotification() {
         if (Build.VERSION.SDK_INT >= 26) {
