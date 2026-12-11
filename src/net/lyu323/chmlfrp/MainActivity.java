@@ -118,6 +118,7 @@ public class MainActivity extends Activity {
         public String load1 = "", load5 = "", load15 = "", bwPct = "", cpuPct = "";
         public String memPct = "", ioPct = "", connRate = "", ctrlTime = "";
         public String tunnelCount = "", connCount = "", trafficIn = "", todayIn = "", todayOut = "";
+        public String nodeIn = "", nodeOut = "", collectState = "";
     }
 
     @Override protected void onCreate(Bundle b) {
@@ -341,7 +342,7 @@ public class MainActivity extends Activity {
         }
         try { refreshInfo(); } catch (Throwable ignored) {}
         if (i == 1 || i == 3) pullRemote(false);
-        if (i == 1 && nodeDetailed) pullNodeInfos();
+        if (i == 1) pullNodeInfos();
         if (i == 2) renderLog();
     }
 
@@ -742,21 +743,18 @@ public class MainActivity extends Activity {
         try { if (tunnelPopup != null && tunnelPopup.isShowing()) tunnelPopup.dismiss(); }
         catch (Throwable ignored) {}
 
-        LinearLayout wrap = new LinearLayout(this);
-        wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setPadding(dp(6), dp(10), dp(6), dp(8));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFFFFFFFF); bg.setCornerRadius(dp(16)); bg.setStroke(1, 0xFFF0E1E6);
-        wrap.setBackground(bg); wrap.setElevation(dp(10));
+        // 内容放 ScrollView：项多或可用高度不足时可以上下滑动，绝不再被屏幕底裁掉
+        LinearLayout inner = new LinearLayout(this);
+        inner.setOrientation(LinearLayout.VERTICAL);
+        inner.setPadding(dp(6), dp(7), dp(6), dp(7));
 
-        // 菜单头：真实隧道身份，不写占位文案
         TextView hd = sub((c.id.length() > 0 ? "#" + c.id + "  " : "")
                 + (c.name.length() > 0 ? c.name : "\u96a7\u9053") + "  \u00b7  " + c.src, 11);
-        hd.setPadding(dp(14), dp(4), dp(14), dp(8));
-        wrap.addView(hd, new LinearLayout.LayoutParams(MATCH, WRAP));
+        hd.setPadding(dp(13), dp(3), dp(13), dp(7));
+        inner.addView(hd, new LinearLayout.LayoutParams(MATCH, WRAP));
         View hline = new View(this);
         hline.setBackgroundColor(LINE);
-        wrap.addView(hline, new LinearLayout.LayoutParams(MATCH, 1));
+        inner.addView(hline, new LinearLayout.LayoutParams(MATCH, 1));
 
         final String[] items = {
             "\u67e5\u770b\u8be6\u60c5 / DNS \u68c0\u6d4b",
@@ -784,7 +782,7 @@ public class MainActivity extends Activity {
             TextView t = new TextView(this);
             t.setText(items[i]); t.setTextSize(14);
             t.setTextColor(i == items.length - 1 ? 0xFFCC4455 : TEXT);
-            t.setPadding(dp(15), dp(12), dp(15), dp(12));
+            t.setPadding(dp(15), dp(10), dp(15), dp(10));
             t.setSingleLine(true);
             t.setEllipsize(android.text.TextUtils.TruncateAt.END);
             GradientDrawable ig = new GradientDrawable();
@@ -797,19 +795,48 @@ public class MainActivity extends Activity {
                     try { acts[idx].run(); } catch (Throwable ex) { toast("\u64cd\u4f5c\u5931\u8d25\uff1a" + ex.getMessage()); }
                 }
             });
-            wrap.addView(t, new LinearLayout.LayoutParams(MATCH, WRAP));
+            inner.addView(t, new LinearLayout.LayoutParams(MATCH, WRAP));
         }
 
-        PopupWindow pw = new PopupWindow(wrap, dp(238), WRAP, true);
+        ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.setFillViewport(false);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFFFFFAFB); bg.setCornerRadius(dp(18)); bg.setStroke(1, 0xFFF0E1E6);
+        sv.setBackground(bg);
+        sv.addView(inner, new ScrollView.LayoutParams(MATCH, WRAP));
+
+        // 先量自然高度，再按锚点上下可用空间决定展开方向与窗口高度
+        int W = dp(246);
+        sv.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY),
+                   View.MeasureSpec.UNSPECIFIED);
+        int natural = sv.getMeasuredHeight();
+        int[] loc = new int[2];
+        anchor.getLocationOnScreen(loc);
+        int scrW = getResources().getDisplayMetrics().widthPixels;
+        int scrH = getResources().getDisplayMetrics().heightPixels;
+        int below = scrH - (loc[1] + anchor.getHeight()) - dp(14);
+        int above = loc[1] - dp(14);
+        boolean down = below >= above;
+        int avail = Math.max(dp(190), down ? below : above);
+        final int H = Math.max(dp(190), Math.min(natural, avail));
+
+        int x = loc[0] + anchor.getWidth() - W;
+        if (x < dp(12)) x = dp(12);
+        if (x > scrW - W - dp(12)) x = scrW - W - dp(12);
+        final int y = down ? loc[1] + anchor.getHeight() - dp(2)
+                           : Math.max(dp(12), loc[1] - H + dp(2));
+
+        PopupWindow pw = new PopupWindow(sv, W, H, true);
         pw.setOutsideTouchable(true);
         pw.setFocusable(true);
         pw.setBackgroundDrawable(new ColorDrawable(0));
-        pw.setElevation(dp(10));
+        pw.setElevation(dp(12));
+        pw.setAnimationStyle(0);
         pw.setOnDismissListener(new PopupWindow.OnDismissListener() {
             @Override public void onDismiss() { tunnelPopup = null; }
         });
-        int xoff = -dp(206);
-        try { pw.showAsDropDown(anchor, xoff, -dp(4)); }
+        try { pw.showAtLocation(anchor, Gravity.NO_GRAVITY, x, y); }
         catch (Throwable t) { toast("\u65e0\u6cd5\u5c55\u5f00\u83dc\u5355\uff1a" + t.getMessage()); return; }
         tunnelPopup = pw;
     }
@@ -1129,12 +1156,41 @@ public class MainActivity extends Activity {
         t.setBackground(g);
     }
 
+    /** 官方 /nodeinfo 采到的真值落盘：离线/采集超时/非会员 VIP 节点也能显示上次真实指标。 */
+    private org.json.JSONObject nodeCacheAll() {
+        try { return new org.json.JSONObject(sp.getString("nodeinfo_cache", "{}")); }
+        catch (Throwable t) { return new org.json.JSONObject(); }
+    }
+    private void saveNodeCache(String name, org.json.JSONObject v) {
+        try {
+            org.json.JSONObject all = nodeCacheAll();
+            all.put(name, v);
+            sp.edit().putString("nodeinfo_cache", all.toString()).commit();
+        } catch (Throwable ignored) {}
+    }
+    private void applyNodeCache(NodeCard n, org.json.JSONObject q) {
+        if (q == null) return;
+        n.state = q.optString("state", n.state);
+        n.load = q.optString("load", n.load);
+        n.load1 = q.optString("load1", ""); n.load5 = q.optString("load5", ""); n.load15 = q.optString("load15", "");
+        n.bwPct = q.optString("bwPct", ""); n.cpuPct = q.optString("cpuPct", "");
+        n.memPct = q.optString("memPct", ""); n.ioPct = q.optString("ioPct", "");
+        n.connRate = q.optString("connRate", ""); n.ctrlTime = q.optString("ctrlTime", "");
+        n.ver = q.optString("ver", ""); n.cores = q.optString("cores", "");
+        n.ip = q.optString("ip", ""); n.trafficOut = q.optString("trafficOut", "");
+        n.uptime = q.optString("uptime", ""); n.connCount = q.optString("connCount", "");
+        n.tunnelCount = q.optString("tunnelCount", "");
+        n.nodeIn = q.optString("nodeIn", ""); n.nodeOut = q.optString("nodeOut", "");
+        n.collectState = q.optString("collectState", "");
+    }
+
     /** 按节点名聚合官方 /tunnel 的真实今日流量、隧道数、连接数。 */
     private String nodeToday(NodeCard n) {
-        String in = n.todayIn, out = n.todayOut;
+        String in = n.nodeIn.length() > 0 ? n.nodeIn : n.todayIn;
+        String out = n.nodeOut.length() > 0 ? n.nodeOut : n.todayOut;
         if (in.length() == 0 && out.length() == 0) return "";
-        return "入 " + (in.length() > 0 ? in : "0 B")
-                + "  /  出 " + (out.length() > 0 ? out : "0 B");
+        return "\u5165 " + (in.length() > 0 ? in : "0 B")
+                + "  /  \u51fa " + (out.length() > 0 ? out : "0 B");
     }
     private void aggregateNodeStats() {
         for (int i = 0; i < nodes.size(); i++) {
@@ -1152,8 +1208,8 @@ public class MainActivity extends Activity {
                 conns += flowNum(pick(c.raw, "cur_conns", "connections"));
             }
             if (cnt > 0) {
-                n.tunnelCount = String.valueOf(cnt);
-                n.connCount = String.valueOf(conns);
+                if (n.tunnelCount.length() == 0) n.tunnelCount = String.valueOf(cnt);
+                if (n.connCount.length() == 0) n.connCount = String.valueOf(conns);
                 n.todayIn = humanBytes(String.valueOf(in));
                 n.todayOut = humanBytes(String.valueOf(out));
             }
@@ -1277,55 +1333,52 @@ public class MainActivity extends Activity {
             }
             card.addView(head, new LinearLayout.LayoutParams(MATCH, WRAP));
 
-            // 参考图那句：隧道 x · 连接 y · z% 负载 —— 数值全部来自官方 /nodeinfo 或 /tunnel 聚合
+            // 图9/图10：隧道 x · 连接 y · z% 负载（数值来自官方 /nodeinfo 或 /tunnel 聚合）
             StringBuilder m = new StringBuilder();
-            if (n.tunnelCount.length() > 0) m.append("\u96a7\u9053 ").append(n.tunnelCount);
-            if (n.connCount.length() > 0) m.append(m.length() > 0 ? "  \u00b7  " : "").append("\u8fde\u63a5 ").append(n.connCount);
-            if (n.load.length() > 0) m.append(m.length() > 0 ? "  \u00b7  " : "").append(n.load).append("% \u8d1f\u8f7d");
-            if (n.state.length() > 0 && "\u79bb\u7ebf".equals(n.state))
-                m.append(m.length() > 0 ? "  \u00b7  " : "").append("\u79bb\u7ebf");
+            if (n.tunnelCount.length() > 0) m.append("隧道 ").append(n.tunnelCount);
+            if (n.connCount.length() > 0) m.append(m.length() > 0 ? "  ·  " : "").append("连接 ").append(n.connCount);
+            if (n.load.length() > 0) m.append(m.length() > 0 ? "  ·  " : "").append(n.load).append("% 负载");
+            if ("离线".equals(n.state)) m.append(m.length() > 0 ? "  ·  " : "").append("离线");
             if (m.length() > 0) card.addView(sub(m.toString(), 11), lp(0, 9));
             if (n.area.length() > 0 || n.group.length() > 0) {
                 StringBuilder area = new StringBuilder();
                 if (n.area.length() > 0) area.append(n.area);
-                if (n.group.length() > 0) area.append(area.length() > 0 ? "  \u00b7  " : "").append("\u7ec4 ").append(n.group);
+                if (n.group.length() > 0) area.append(area.length() > 0 ? "  ·  " : "").append("组 ").append(n.group);
                 card.addView(sub(area.toString(), 10), lp(0, 5));
             }
-
             if (n.load.length() > 0) {
                 int pct;
                 try { pct = (int) Double.parseDouble(n.load); } catch (Throwable t) { pct = -1; }
                 if (pct >= 0) card.addView(loadBar(pct), lp(0, 8));
             }
             card.addView(hair(8));
-            if (n.proto.length() > 0) card.addView(kv("\u652f\u6301\u534f\u8bae", n.proto));
-            if (n.uptime.length() > 0) card.addView(kv("\u8fd0\u884c\u65f6\u957f", n.uptime));
+
+            // 简略 / 详细共有：支持协议、运行时长、今日流量，取不到写「未知」不删行
+            card.addView(kv("支持协议", n.proto.length() > 0 ? n.proto : "未知"));
+            card.addView(kv("运行时长", n.uptime.length() > 0 ? n.uptime : "未知"));
             String today = nodeToday(n);
-            if (today.length() > 0) card.addView(kv("\u4eca\u65e5\u6d41\u91cf", today));
-            else if (n.traffic.length() > 0) card.addView(kv("\u4eca\u65e5\u6d41\u91cf", n.traffic));
+            card.addView(kv("今日流量", today.length() > 0 ? today : "未知"));
+
             if (nodeDetailed) {
-                if (n.ver.length() > 0) card.addView(kv("\u7248\u672c", n.ver));
-                String loads = (n.load1.length() > 0 ? n.load1 : "\u2014") + " / "
-                        + (n.load5.length() > 0 ? n.load5 : "\u2014") + " / "
-                        + (n.load15.length() > 0 ? n.load15 : "\u2014");
-                if (n.load1.length() > 0 || n.load5.length() > 0 || n.load15.length() > 0)
-                    card.addView(kv("Load 1m / 5m / 15m", loads), lp(0, 0));
-                String net = (n.bwPct.length() > 0 ? n.bwPct : "\u2014") + " / "
-                        + (n.cpuPct.length() > 0 ? n.cpuPct : "\u2014") + " / "
-                        + (n.connCount.length() > 0 ? n.connCount : "\u672a\u77e5");
-                if (n.bwPct.length() > 0 || n.cpuPct.length() > 0)
-                    card.addView(kv("\u7f51\u7edc / CPU / \u8fde\u63a5", net), lp(0, 0));
-                if (n.memPct.length() > 0 || n.ioPct.length() > 0)
-                    card.addView(kv("\u5185\u5b58 / I/O \u7b49\u5f85",
-                            (n.memPct.length() > 0 ? n.memPct : "\u2014") + " / "
-                                    + (n.ioPct.length() > 0 ? n.ioPct : "\u2014")), lp(0, 0));
-                if (n.connRate.length() > 0)
-                    card.addView(kv("\u65b0\u589e\u8fde\u63a5\u901f\u7387", n.connRate), lp(0, 0));
-                if (n.ctrlTime.length() > 0)
-                    card.addView(kv("\u4e2d\u63a7\u63a5\u6536", n.ctrlTime), lp(0, 0));
-                if (n.cores.length() > 0) card.addView(kv("CPU \u6838\u5fc3", n.cores), lp(0, 0));
-                if (n.ip.length() > 0) card.addView(kv("\u8282\u70b9 IP", n.ip), lp(0, 0));
-                if (n.trafficOut.length() > 0) card.addView(kv("\u4f20\u51fa\u603b\u6d41\u91cf", n.trafficOut), lp(0, 0));
+                card.addView(kv("版本", n.ver.length() > 0 ? n.ver : "未知"));
+                String loads = (n.load1.length() > 0 ? n.load1 : "—") + " / "
+                        + (n.load5.length() > 0 ? n.load5 : "—") + " / "
+                        + (n.load15.length() > 0 ? n.load15 : "—");
+                card.addView(kv("Load 1m / 5m / 15m", loads));
+                String net = (n.bwPct.length() > 0 ? n.bwPct : "未知") + " / "
+                        + (n.cpuPct.length() > 0 ? n.cpuPct : "未知") + " / "
+                        + (n.connCount.length() > 0 ? n.connCount : "未知");
+                card.addView(kv("网络 / CPU / 连接", net));
+                card.addView(kv("内存 / I/O 等待",
+                        (n.memPct.length() > 0 ? n.memPct : "未知") + " / "
+                                + (n.ioPct.length() > 0 ? n.ioPct : "未知")));
+                if (n.connRate.length() > 0) card.addView(kv("新增连接速率", n.connRate));
+                card.addView(kv("中控接收", n.ctrlTime.length() > 0 ? n.ctrlTime : "未知"));
+                if (n.collectState.length() > 0 && !"正常".equals(n.collectState))
+                    card.addView(kv("采集状态", n.collectState));
+                if (n.cores.length() > 0) card.addView(kv("CPU 核心", n.cores));
+                if (n.ip.length() > 0) card.addView(kv("节点 IP", n.ip));
+                if (n.trafficOut.length() > 0) card.addView(kv("传出总流量", n.trafficOut));
             }
             if (n.notes.length() > 0) card.addView(sub(n.notes, 10), lp(0, 8));
             nodeListV.addView(card, lp(0, shown == 0 ? 0 : 9));
@@ -1353,7 +1406,7 @@ public class MainActivity extends Activity {
                 try { t = token(); } catch (Throwable e) { return; }
                 if (t.length() == 0) return;
                 java.util.ArrayList<String> names = new java.util.ArrayList<String>();
-                for (int i = 0; i < nodes.size() && names.size() < 12; i++)
+                for (int i = 0; i < nodes.size() && names.size() < 40; i++)
                     if ("CHM".equals(nodes.get(i).src) && nodes.get(i).name.length() > 0)
                         names.add(nodes.get(i).name);
                 for (int i = 0; i < names.size(); i++) {
@@ -1378,12 +1431,12 @@ public class MainActivity extends Activity {
                                 ? sl.optJSONObject(sl.length() - 2) : null;
                         if (last == null) last = src;
 
-                        final String st = officialState(pick(src, "state"));
+                        final String st = officialState(pick(d, "state", "status"));
                         final String load = pick(last, "bandwidth_usage_percent", "cpu_usage", "load1");
                         final String l1 = pick(src, "load1"), l5 = pick(src, "load5"), l15 = pick(src, "load15");
                         final String bwp = pick(last, "bandwidth_usage_percent", "upload_bandwidth");
                         final String cpup = pick(last, "cpu_usage");
-                        final String mem = percent(last, "memory_used", "memory_total");
+                        final String mem = percentPair(last, src, "memory_used", "memory_total");
                         final String io = pick(last, "iowait", "io_wait", "iowait_percent");
                         final String rate = connRate(prev, last);
                         final String ctrl = beijingTime(pick(last, "timestamp"));
@@ -1391,8 +1444,17 @@ public class MainActivity extends Activity {
                         final String cores = pick(src, "num_cores");
                         final String ip = pick(src, "realIp", "ip");
                         final String out = humanBytes(pick(src, "total_traffic_out"));
-                        final String up = uptimeText(pick(src, "uptime_seconds", "uptime"));
-                        final String conns = pick(last, "active_conn", "cur_conns", "client_counts");
+                        final String nin = humanBytes(pick(src, "total_traffic_in", "today_traffic_in"));
+                        final String nout = humanBytes(pick(src, "total_traffic_out", "today_traffic_out"));
+                        final String upRaw = pick(src, "uptime", "uptime_str", "uptime_seconds");
+                        final String up = uptimeText(upRaw);
+                        String cc = pick(last, "cur_conns", "active_conn", "client_counts");
+                        long prox = 0;
+                        String[] pk = {"proxy_tcp", "proxy_udp", "proxy_http", "proxy_https"};
+                        for (int q = 0; q < pk.length; q++) prox += flowNum(pick(last, pk[q]));
+                        final String conns = cc;
+                        final String tunnels = prox > 0 ? String.valueOf(prox) : "";
+                        final String stateOk = "正常";
                         runOnUiThread(new Runnable() {
                             @Override public void run() {
                                 for (int k = 0; k < nodes.size(); k++) {
@@ -1400,11 +1462,39 @@ public class MainActivity extends Activity {
                                     if (!"CHM".equals(n.src) || !n.name.equals(nm)) continue;
                                     if (st.length() > 0) n.state = st;
                                     if (load.length() > 0) n.load = load;
-                                    n.load1 = l1; n.load5 = l5; n.load15 = l15;
-                                    n.bwPct = bwp; n.cpuPct = cpup; n.memPct = mem; n.ioPct = io;
-                                    n.connRate = rate; n.ctrlTime = ctrl; n.ver = ver;
-                                    n.cores = cores; n.ip = ip; n.trafficOut = out; n.uptime = up;
+                                    if (l1.length() > 0) n.load1 = l1;
+                                    if (l5.length() > 0) n.load5 = l5;
+                                    if (l15.length() > 0) n.load15 = l15;
+                                    if (bwp.length() > 0) n.bwPct = bwp;
+                                    if (cpup.length() > 0) n.cpuPct = cpup;
+                                    if (mem.length() > 0) n.memPct = mem;
+                                    if (io.length() > 0) n.ioPct = io;
+                                    if (rate.length() > 0) n.connRate = rate;
+                                    if (ctrl.length() > 0) n.ctrlTime = ctrl;
+                                    if (ver.length() > 0) n.ver = ver;
+                                    if (cores.length() > 0) n.cores = cores;
+                                    if (ip.length() > 0) n.ip = ip;
+                                    if (out.length() > 0) n.trafficOut = out;
+                                    if (nin.length() > 0) n.nodeIn = nin;
+                                    if (nout.length() > 0) n.nodeOut = nout;
+                                    if (up.length() > 0) n.uptime = up;
                                     if (conns.length() > 0) n.connCount = conns;
+                                    if (tunnels.length() > 0) n.tunnelCount = tunnels;
+                                    n.collectState = stateOk;
+                                    try {
+                                        org.json.JSONObject q = new org.json.JSONObject();
+                                        q.put("state", n.state); q.put("load", n.load);
+                                        q.put("load1", n.load1); q.put("load5", n.load5); q.put("load15", n.load15);
+                                        q.put("bwPct", n.bwPct); q.put("cpuPct", n.cpuPct);
+                                        q.put("memPct", n.memPct); q.put("ioPct", n.ioPct);
+                                        q.put("connRate", n.connRate); q.put("ctrlTime", n.ctrlTime);
+                                        q.put("ver", n.ver); q.put("cores", n.cores); q.put("ip", n.ip);
+                                        q.put("trafficOut", n.trafficOut); q.put("uptime", n.uptime);
+                                        q.put("connCount", n.connCount); q.put("tunnelCount", n.tunnelCount);
+                                        q.put("nodeIn", n.nodeIn); q.put("nodeOut", n.nodeOut);
+                                        q.put("collectState", n.collectState);
+                                        saveNodeCache(nm, q);
+                                    } catch (Throwable ignored) {}
                                 }
                                 aggregateNodeStats();
                                 renderNodeCards();
@@ -1422,10 +1512,12 @@ public class MainActivity extends Activity {
 
     private View kv(String k, String v) {
         LinearLayout r = row(null);
-        r.setPadding(0, dp(4), 0, 0);
-        r.addView(sub(k, 14), new LinearLayout.LayoutParams(0, WRAP, 1));
-        TextView x = title(v, 14, false);
-        r.addView(x, new LinearLayout.LayoutParams(0, WRAP, 1));
+        r.setPadding(0, dp(5), 0, 0);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.addView(sub(k, 13), new LinearLayout.LayoutParams(0, WRAP, 0.9f));
+        TextView x = title(v, 13, false);
+        x.setSingleLine(false);
+        r.addView(x, new LinearLayout.LayoutParams(0, WRAP, 1.1f));
         return r;
     }
     private View loadBar(int pct) {
@@ -1478,6 +1570,54 @@ public class MainActivity extends Activity {
     }
 
     // ================================================================ 每日用量趋势（图4，真实数据）
+    private PopupWindow trendPopup = null;
+    /** 图6 那种紧贴「最近 N 天」的小下拉，白底圆角、选中项灰底，不整屏变暗。 */
+    private void showTrendRange(View anchor, final int[] opts, final String[] labels) {
+        try { if (trendPopup != null && trendPopup.isShowing()) trendPopup.dismiss(); }
+        catch (Throwable ignored) {}
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(5), dp(5), dp(5), dp(5));
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(0xFFFFFFFF); g.setCornerRadius(dp(13)); g.setStroke(1, 0xFFF0E1E6);
+        box.setBackground(g);
+        for (int i = 0; i < labels.length; i++) {
+            TextView t = new TextView(this);
+            t.setText(labels[i]); t.setTextSize(15); t.setTextColor(TEXT);
+            t.setPadding(dp(16), dp(13), dp(26), dp(13));
+            GradientDrawable ig = new GradientDrawable();
+            boolean sel = opts[i] == trendDays;
+            ig.setColor(sel ? 0xFFEDEDED : 0x00000000);
+            ig.setCornerRadius(dp(9));
+            t.setBackground(ig);
+            final int idx = i;
+            t.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    try { if (trendPopup != null) trendPopup.dismiss(); } catch (Throwable ignored) {}
+                    trendDays = opts[idx];
+                    renderTrend();
+                }
+            });
+            box.addView(t, new LinearLayout.LayoutParams(MATCH, WRAP));
+        }
+        PopupWindow pw = new PopupWindow(box, dp(186), WRAP, true);
+        pw.setOutsideTouchable(true); pw.setFocusable(true);
+        pw.setBackgroundDrawable(new ColorDrawable(0));
+        pw.setElevation(dp(10)); pw.setAnimationStyle(0);
+        pw.setOnDismissListener(new PopupWindow.OnDismissListener() {
+            @Override public void onDismiss() { trendPopup = null; }
+        });
+        int[] loc = new int[2]; anchor.getLocationOnScreen(loc);
+        int scrW = getResources().getDisplayMetrics().widthPixels;
+        int w = dp(186);
+        int x = loc[0] + anchor.getWidth() - w;
+        if (x < dp(10)) x = dp(10);
+        if (x > scrW - w - dp(10)) x = scrW - w - dp(10);
+        try { pw.showAtLocation(anchor, Gravity.NO_GRAVITY, x, loc[1] + anchor.getHeight() + dp(2)); }
+        catch (Throwable t) { toast("\u65e0\u6cd5\u5c55\u5f00\uff1a" + t.getMessage()); return; }
+        trendPopup = pw;
+    }
+
     private void renderTrend() {
         if (trendBoxV == null) return;
         trendBoxV.removeAllViews();
@@ -1495,18 +1635,10 @@ public class MainActivity extends Activity {
         TextView sw = sub("\u6700\u8fd1 " + trendDays + " \u5929  \u25be", 11);
         sw.setTextColor(ACCENT);
         sw.setPadding(dp(10), dp(5), dp(4), dp(5));
-        final String[] opts = {"7", "14", "30"};
+        final int[] opts = {7, 14, 30};
+        final String[] labels = {"\u6700\u8fd1 7 \u5929", "\u6700\u8fd1 14 \u5929", "\u6700\u8fd1 30 \u5929"};
         sw.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                new AlertDialog.Builder(MainActivity.this).setTitle("\u9009\u62e9\u65f6\u95f4\u8303\u56f4")
-                    .setItems(new String[]{"\u6700\u8fd1 7 \u5929", "\u6700\u8fd1 14 \u5929", "\u6700\u8fd1 30 \u5929"},
-                        new DialogInterface.OnClickListener() {
-                            @Override public void onClick(DialogInterface d, int w) {
-                                trendDays = Integer.parseInt(opts[w]);
-                                renderTrend();
-                            }
-                        }).setNegativeButton("\u53d6\u6d88", null).show();
-            }
+            @Override public void onClick(View v) { showTrendRange(v, opts, labels); }
         });
         head.addView(sw, new LinearLayout.LayoutParams(WRAP, WRAP));
         c.addView(head, new LinearLayout.LayoutParams(MATCH, WRAP));
@@ -1902,18 +2034,9 @@ public class MainActivity extends Activity {
         setBoxV.removeAllViews();
         setBoxV.addView(title("\u8bbe\u7f6e", 22, true), lp(0, 0));
         setBoxV.addView(hair(12));
-        TextView gh = title("\u5b88\u62a4\u8fdb\u7a0b\u4e0e\u4fdd\u6d3b", 14, true);
-        gh.setTextColor(ACCENT);
-        setBoxV.addView(gh, lp(0, 16));
+        setBoxV.addView(groupHead("\u5b88\u62a4\u8fdb\u7a0b\u4e0e\u4fdd\u6d3b"), lp(0, 16));
 
-        LinearLayout grp = new LinearLayout(this);
-        grp.setOrientation(LinearLayout.VERTICAL);
-        grp.setPadding(dp(2), dp(2), dp(2), dp(2));
-        GradientDrawable gg = new GradientDrawable();
-        gg.setColor(CARD); gg.setCornerRadius(dp(16)); gg.setStroke(1, LINE);
-        grp.setBackground(gg);
-
-        grp.addView(setSwitchRow("\u25b6", "\u81ea\u52a8\u542f\u52a8\u5b88\u62a4\u8fdb\u7a0b",
+        setBoxV.addView(setSwitchRow("\u25b6", "\u81ea\u52a8\u542f\u52a8\u5b88\u62a4\u8fdb\u7a0b",
                 "\u5e94\u7528\u542f\u52a8\u65f6\u81ea\u52a8\u62c9\u8d77\u672c\u673a\u5b88\u62a4\u8fdb\u7a0b\uff08\u9ed8\u8ba4\u5f00\u542f\uff09",
                 sp.getBoolean("setAutoBoot", true), new View.OnClickListener() {
                     @Override public void onClick(View v) {
@@ -1922,16 +2045,14 @@ public class MainActivity extends Activity {
                         renderSettings();
                         toast(on ? "\u5df2\u5f00\u542f\uff1a\u4e0b\u6b21\u51b7\u542f\u52a8\u81ea\u52a8\u62c9\u8d77" : "\u5df2\u5173\u95ed\u81ea\u52a8\u542f\u52a8");
                     }
-                }), lp(0, 0));
-        grp.addView(setLine(), lp(0, 0));
-        grp.addView(setSwitchRow("\u21bb", "\u5f00\u673a\u542f\u52a8\u5b88\u62a4\u8fdb\u7a0b",
+                }), lp(0, 10));
+        setBoxV.addView(setSwitchRow("\u21bb", "\u5f00\u673a\u542f\u52a8\u5b88\u62a4\u8fdb\u7a0b",
                 "\u8bbe\u5907\u91cd\u542f\u5b8c\u6210\u540e\u5728\u540e\u53f0\u81ea\u52a8\u542f\u52a8\u672c\u673a\u5b88\u62a4\u8fdb\u7a0b",
                 sp.getBoolean("setBoot", false), new View.OnClickListener() {
                     @Override public void onClick(View v) { toggleBoot(); }
-                }), lp(0, 0));
-        grp.addView(setLine(), lp(0, 0));
-        grp.addView(setSwitchRow("\u26a1", "\u8bf7\u6c42\u8bbe\u5907\u5524\u9192\u9501",
-                "\u4fdd\u6301 CPU \u8fd0\u884c\uff0c\u89e3\u51b3\u5c4f\u5e55\u5173\u95ed\u540e\u96a7\u9053\u65ad\u5f00\u7684\u95ee\u9898\uff08\u524d\u53f0\u4fdd\u6301\u5524\u9192\uff09",
+                }), lp(0, 9));
+        setBoxV.addView(setSwitchRow("\u26a1", "\u8bf7\u6c42\u8bbe\u5907\u5524\u9192\u9501",
+                "\u4fdd\u6301 CPU \u8fd0\u884c\uff0c\u89e3\u51b3\u5c4f\u5e55\u5173\u95ed\u540e\u96a7\u9053\u65ad\u5f00\u7684\u95ee\u9898",
                 sp.getBoolean("setWake", false), new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         boolean on = !sp.getBoolean("setWake", false);
@@ -1939,10 +2060,9 @@ public class MainActivity extends Activity {
                         applyWake(on); renderSettings();
                         toast(on ? "\u5df2\u5f00\u542f\uff1a\u524d\u53f0\u4fdd\u6301\u5524\u9192" : "\u5df2\u5173\u95ed");
                     }
-                }), lp(0, 0));
-        grp.addView(setLine(), lp(0, 0));
-        grp.addView(setSwitchRow("\u2301", "\u8bf7\u6c42\u4fdd\u6301 Wi-Fi \u542f\u7528",
-                "\u4fdd\u6301\u9ad8\u4f18\u5148\u7ea7 Wi-Fi \u8fde\u63a5\uff0c\u89e3\u51b3\u5207\u6362\u540e\u53f0\u540e\u96a7\u9053\u65ad\u5f00\u7684\u95ee\u9898  \u00b7  " + wifiStatus(),
+                }), lp(0, 9));
+        setBoxV.addView(setSwitchRow("\u2301", "\u8bf7\u6c42\u4fdd\u6301 Wi-Fi \u542f\u7528",
+                "\u4fdd\u6301\u9ad8\u4f18\u5148\u7ea7 Wi-Fi \u8fde\u63a5\uff0c\u89e3\u51b3\u5207\u6362\u540e\u53f0\u540e\u96a7\u9053\u65ad\u5f00\u7684\u95ee\u9898",
                 sp.getBoolean("setWifi", false), new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         boolean on = !sp.getBoolean("setWifi", false);
@@ -1953,37 +2073,31 @@ public class MainActivity extends Activity {
                             catch (Throwable t) { toast("\u65e0\u6cd5\u6253\u5f00 Wi-Fi \u8bbe\u7f6e"); }
                         }
                     }
-                }), lp(0, 0));
-        grp.addView(setLine(), lp(0, 0));
-        String bat = batteryOk() ? "\u5df2\u653e\u884c" : "\u53bb\u653e\u884c";
-        grp.addView(setTextRow("\u26a0", "\u7535\u6c60\u4f18\u5316\u767d\u540d\u5355",
+                }), lp(0, 9));
+        String bat = batteryOk() ? "\u5df2\u653e\u884c" : "\u653e\u884c";
+        setBoxV.addView(setTextRow("\u26a0", "\u7535\u6c60\u4f18\u5316\u767d\u540d\u5355",
                 "\u5efa\u8bae\u5ffd\u7565\u7535\u6c60\u4f18\u5316\u4ee5\u9632\u65ad\u7ebf", bat,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { requestBattery(); }
-                }), lp(0, 0));
-        setBoxV.addView(grp, lp(0, 10));
+                }), lp(0, 9));
 
-        TextView gh2 = title("\u5e94\u7528", 14, true);
-        gh2.setTextColor(ACCENT);
-        setBoxV.addView(gh2, lp(0, 18));
-        LinearLayout grp2 = new LinearLayout(this);
-        grp2.setOrientation(LinearLayout.VERTICAL);
-        grp2.setPadding(dp(2), dp(2), dp(2), dp(2));
-        GradientDrawable g2 = new GradientDrawable();
-        g2.setColor(CARD); g2.setCornerRadius(dp(16)); g2.setStroke(1, LINE);
-        grp2.setBackground(g2);
-        grp2.addView(setTextRow("\u2193", "\u68c0\u67e5\u66f4\u65b0", "\u4ece GitHub Release \u83b7\u53d6\u6700\u65b0\u7248\u672c", "\u68c0\u67e5",
-                new View.OnClickListener() { @Override public void onClick(View v) { checkUpdate(); } }), lp(0, 0));
-        grp2.addView(setLine(), lp(0, 0));
-        grp2.addView(setTextRow("\u263b", "\u8054\u7cfb\u4f5c\u8005 \u00b7 QQ", "\u76f4\u8fbe\u8df3\u5230 QQ \u52a0\u597d\u53cb\u9875", "\u6253\u5f00",
-                new View.OnClickListener() { @Override public void onClick(View v) { openQq(); } }), lp(0, 0));
-        setBoxV.addView(grp2, lp(0, 10));
+        setBoxV.addView(groupHead("\u5e94\u7528"), lp(0, 20));
+        setBoxV.addView(setTextRow("\u2193", "\u68c0\u67e5\u66f4\u65b0",
+                "\u4ece GitHub Release \u83b7\u53d6\u6700\u65b0\u7248\u672c", "\u68c0\u67e5",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { checkUpdate(); }
+                }), lp(0, 10));
+        setBoxV.addView(setTextRow("\u263b", "\u8054\u7cfb\u4f5c\u8005 \u00b7 QQ",
+                "\u76f4\u8fbe\u8df3\u5230 QQ \u52a0\u597d\u53cb\u9875", "\u6253\u5f00",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { openQq(); }
+                }), lp(0, 9));
     }
 
-    private View setLine() {
-        View v = new View(this); v.setBackgroundColor(LINE);
-        v.setLayoutParams(new LinearLayout.LayoutParams(MATCH, 1));
-        return v;
+    private TextView groupHead(String s) {
+        TextView t = title(s, 14, true);
+        t.setTextColor(ACCENT);
+        return t;
     }
 
     private View setIcon(String s) {
@@ -1991,27 +2105,30 @@ public class MainActivity extends Activity {
         t.setText(s); t.setTextSize(15); t.setTextColor(ACCENT);
         t.setGravity(Gravity.CENTER);
         GradientDrawable g = new GradientDrawable();
-        g.setColor(0xFFFBE9EF); g.setCornerRadius(dp(13));
+        g.setColor(0xFFFBE9EF); g.setCornerRadius(dp(17));
         t.setBackground(g);
-        t.setLayoutParams(new LinearLayout.LayoutParams(dp(30), dp(30)));
         return t;
     }
 
+    /** 每行一张独立白色圆角卡：某一行测量异常也不会拖垮整页。 */
     private View setSwitchRow(String icon, String t, String d, final boolean on, View.OnClickListener l) {
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(dp(13), dp(13), dp(13), dp(13));
-        r.addView(setIcon(icon), new LinearLayout.LayoutParams(dp(30), dp(30)));
+        r.setPadding(dp(14), dp(14), dp(14), dp(14));
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(CARD); g.setCornerRadius(dp(16)); g.setStroke(1, LINE);
+        r.setBackground(g);
+        r.addView(setIcon(icon), new LinearLayout.LayoutParams(dp(34), dp(34)));
         LinearLayout txt = new LinearLayout(this);
         txt.setOrientation(LinearLayout.VERTICAL);
-        txt.setPadding(dp(12), 0, dp(8), 0);
-        txt.addView(title(t, 14, true), lp(0, 0));
-        TextView dv = sub(d, 10);
+        txt.setPadding(dp(13), 0, dp(10), 0);
+        txt.addView(title(t, 15, true), lp(0, 0));
+        TextView dv = sub(d, 11);
         dv.setSingleLine(false);
-        txt.addView(dv, lp(0, 4));
+        txt.addView(dv, lp(0, 5));
         r.addView(txt, new LinearLayout.LayoutParams(0, WRAP, 1));
-        r.addView(setToggle(on), new LinearLayout.LayoutParams(WRAP, WRAP));
+        r.addView(setToggle(on), new LinearLayout.LayoutParams(dp(48), dp(28)));
         r.setClickable(true); r.setOnClickListener(l);
         return r;
     }
@@ -2020,39 +2137,41 @@ public class MainActivity extends Activity {
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(dp(13), dp(13), dp(13), dp(13));
-        r.addView(setIcon(icon), new LinearLayout.LayoutParams(dp(30), dp(30)));
+        r.setPadding(dp(14), dp(14), dp(14), dp(14));
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(CARD); g.setCornerRadius(dp(16)); g.setStroke(1, LINE);
+        r.setBackground(g);
+        r.addView(setIcon(icon), new LinearLayout.LayoutParams(dp(34), dp(34)));
         LinearLayout txt = new LinearLayout(this);
         txt.setOrientation(LinearLayout.VERTICAL);
-        txt.setPadding(dp(12), 0, dp(8), 0);
-        txt.addView(title(t, 14, true), lp(0, 0));
-        txt.addView(sub(d, 10), lp(0, 4));
+        txt.setPadding(dp(13), 0, dp(10), 0);
+        txt.addView(title(t, 15, true), lp(0, 0));
+        txt.addView(sub(d, 11), lp(0, 5));
         r.addView(txt, new LinearLayout.LayoutParams(0, WRAP, 1));
-        TextView rv = sub(right, 12);
+        TextView rv = sub(right, 13);
         rv.setTextColor(ACCENT);
-        rv.setPadding(dp(8), dp(5), dp(4), dp(5));
+        rv.setPadding(dp(8), dp(5), dp(2), dp(5));
         r.addView(rv, new LinearLayout.LayoutParams(WRAP, WRAP));
         r.setClickable(true); r.setOnClickListener(l);
         return r;
     }
 
-    private View setToggle(boolean on) {
-        FrameLayout f = new FrameLayout(this);
-        f.setLayoutParams(new LinearLayout.LayoutParams(dp(46), dp(27)));
-        View track = new View(this);
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(on ? ACCENT : 0xFFE3D6DB); g.setCornerRadius(dp(14));
-        track.setBackground(g);
-        f.addView(track, new FrameLayout.LayoutParams(MATCH, MATCH));
-        View knob = new View(this);
-        GradientDrawable k = new GradientDrawable();
-        k.setColor(0xFFFFFFFF); k.setCornerRadius(dp(11));
-        knob.setBackground(k);
-        FrameLayout.LayoutParams kp = new FrameLayout.LayoutParams(dp(21), dp(21));
-        kp.gravity = Gravity.CENTER_VERTICAL;
-        kp.leftMargin = on ? dp(23) : dp(2);
-        f.addView(knob, kp);
-        return f;
+    /** 单个自绘开关：不再套 FrameLayout + MATCH_PARENT 子 View（那会把整页测量撑坏）。 */
+    private View setToggle(final boolean on) {
+        View v = new View(this) {
+            @Override protected void onDraw(Canvas c) {
+                super.onDraw(c);
+                Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+                float w = getWidth(), h = getHeight(), r = h / 2f;
+                p.setColor(on ? 0xFF9B4A63 : 0xFFE3D6DB);
+                c.drawRoundRect(0, 0, w, h, r, r, p);
+                p.setColor(0xFFFFFFFF);
+                float cx = on ? w - h / 2f : h / 2f;
+                c.drawCircle(cx, h / 2f, h / 2f - dp(2), p);
+            }
+        };
+        v.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(28)));
+        return v;
     }
 
     private void applyWake(boolean on) {
@@ -2523,6 +2642,15 @@ public class MainActivity extends Activity {
     }
 
     /** 官方 /nodeinfo 的辅助换算：百分比 / 在线时长 / 北京时间 / 新增连接速率。 */
+    private static String percentPair(org.json.JSONObject usedObj, org.json.JSONObject totalObj,
+                                      String used, String total) {
+        try {
+            double u = Double.parseDouble(pick(usedObj, used));
+            double t = Double.parseDouble(pick(totalObj, total));
+            if (t <= 0) return "";
+            return String.format(java.util.Locale.getDefault(), "%.1f%%", u * 100d / t);
+        } catch (Throwable ignored) { return ""; }
+    }
     private static String percent(org.json.JSONObject o, String used, String total) {
         try {
             double u = Double.parseDouble(pick(o, used)), t = Double.parseDouble(pick(o, total));
@@ -2532,6 +2660,7 @@ public class MainActivity extends Activity {
     }
     private static String uptimeText(String sec) {
         if (sec.length() == 0) return "";
+        if (sec.contains("\u5929") || sec.contains("\u5c0f\u65f6") || sec.contains("h")) return sec;
         try {
             long v = (long) Double.parseDouble(sec.trim());
             if (v <= 0) return "";
@@ -2732,15 +2861,23 @@ public class MainActivity extends Activity {
             if (truthy(n.web)) pr.append(" / HTTP\u00b7HTTPS");
             if (truthy(n.udp)) pr.append(" / UDP");
             n.proto = pr.toString();
-            // 沿用上一次 /nodeinfo 已取到的真实详情，避免刷新后清空
+            // 先吃落盘的真实缓存，再沿用本次会话里 /nodeinfo 采到的详情，刷新不清空
+            applyNodeCache(n, nodeCacheAll().optJSONObject(n.name));
             for (int k = 0; k < nodes.size(); k++) {
-                NodeCard old = nodes.get(k);
-                if (!"CHM".equals(old.src) || !old.name.equals(n.name)) continue;
-                n.state = old.state.length() > 0 ? old.state : n.state;
-                n.load = old.load; n.cpu = old.cpu; n.bw = old.bw; n.cores = old.cores;
-                n.ver = old.ver; n.ip = old.ip; n.uptime = old.uptime; n.trafficOut = old.trafficOut;
+                NodeCard prevNode = nodes.get(k);
+                if (!"CHM".equals(prevNode.src) || !prevNode.name.equals(n.name)) continue;
+                n.state = prevNode.state.length() > 0 ? prevNode.state : n.state;
+                n.load = prevNode.load; n.load1 = prevNode.load1; n.load5 = prevNode.load5; n.load15 = prevNode.load15;
+                n.bwPct = prevNode.bwPct; n.cpuPct = prevNode.cpuPct; n.memPct = prevNode.memPct; n.ioPct = prevNode.ioPct;
+                n.connRate = prevNode.connRate; n.ctrlTime = prevNode.ctrlTime; n.ver = prevNode.ver; n.cores = prevNode.cores;
+                n.ip = prevNode.ip; n.trafficOut = prevNode.trafficOut; n.uptime = prevNode.uptime;
+                n.connCount = prevNode.connCount; n.tunnelCount = prevNode.tunnelCount;
+                n.nodeIn = prevNode.nodeIn; n.nodeOut = prevNode.nodeOut; n.collectState = prevNode.collectState;
                 break;
             }
+            String nu = pick(o, "uptime", "runtime", "run_time", "uptime_str");
+            if (n.uptime.length() == 0 && nu.length() > 0) n.uptime = uptimeText(nu);
+            if (n.collectState.length() == 0) n.collectState = "\u91c7\u96c6\u8d85\u65f6";
             if (n.name.length() > 0 || n.id.length() > 0) fresh.add(n);
         }
         if (!fresh.isEmpty()) {
