@@ -64,7 +64,7 @@ public class FrpService extends Service {
 
 
     static final String PREFS = "chmlfrp";
-    static final int DEFAULT_MAX_RESTART = 5;
+    static final int DEFAULT_MAX_RESTART = 3;
 
     static volatile Process proc;
     static volatile boolean running = false;      // 进程正在跑
@@ -76,6 +76,12 @@ public class FrpService extends Service {
     static volatile long lastNetReconnectAt = 0L;  // v3.0：网络恢复去抖
     static volatile Thread worker;
     static volatile String lastFatal = "";
+    /** 第十七步：守护本次启动时刻 / 重连进度 / 最后一次失败原因（供 UI 与通知读）。 */
+    static volatile long guardStartedAt = 0;
+    static volatile int reconnectAttempt = 0;
+    static volatile int reconnectMax = 3;
+    static volatile String lastError = "";
+    static volatile boolean officialFailed = false;
 
     private BroadcastReceiver netReceiver;
 
@@ -153,6 +159,9 @@ public class FrpService extends Service {
         if (ACTION_STOP.equals(action)) {
             epoch++;
             userStopped = true;
+            lastError = "";
+            guardStartedAt = 0;
+            reconnectAttempt = 0;
             want(this, false);
             prefs(this).edit().putBoolean("serviceKilled", false).commit();
             stopTunnel();
@@ -231,6 +240,11 @@ public class FrpService extends Service {
             return START_NOT_STICKY;
         }
         starting = true;
+        guardStartedAt = System.currentTimeMillis();
+        reconnectAttempt = 0;
+        reconnectMax = maxRestart(this);
+        lastError = "";
+        officialFailed = false;
         // 第十四步：附加配置（不同节点各自一份官方 frpc.ini），一个服务带多个 frpc 进程
         synchronized (extraCfgPaths) { extraCfgPaths.clear(); }
         String extraRaw = intent == null ? "" : intent.getStringExtra(EXTRA_EXTRA_CONFIGS);
@@ -288,19 +302,32 @@ public class FrpService extends Service {
                 Exit e = runOnce(my);
                 if (!alive(my)) break;
 
+                // 第十七步：官方参数模式一旦失败，立刻回落到 -c 配置模式重试，
+                // 不让「-u/-p 登录被拒」变成无限重连（截图里通知一直挂「重连中」的根因）。
+                if ("official".equals(prefs(this).getString("startMode", "config"))
+                        && !officialFailed) {
+                    officialFailed = true;
+                    prefs(this).edit().putBoolean("officialFailed", true).commit();
+                    append(this, "[守护] 官方参数模式未连上服务端，已自动回落到 -c 配置模式重试");
+                    e.fatal = false;
+                    continue;
+                }
                 if (e.fatal) {
                     lastFatal = e.reason;
+                    lastError = e.reason + " · " + firstErrorLine(e.output);
                     append(this, "[守护] 判定为不可重连错误，已停止：" + e.reason);
                     append(this, "[诊断] " + diagnose(e.output));
                     want(this, false);
                     break;
                 }
                 if (attempt >= max) {
+                    lastError = "已达重连上限 " + max + " 次 · " + firstErrorLine(e.output);
                     append(this, "[守护] 已达重连上限 " + max + " 次，停止自动重试");
                     want(this, false);
                     break;
                 }
                 attempt++;
+                reconnectAttempt = attempt;
                 long delay = 2000L + Math.min(attempt, 5) * 1500L;
                 append(this, "[守护] " + (delay / 1000) + " 秒后第 " + attempt
                         + " / " + max + " 次重连…");
@@ -319,7 +346,16 @@ public class FrpService extends Service {
                 try { sendBroadcast(new Intent("net.lyu323.unified.STATE").putExtra("engine", "chm").putExtra("running", false).setPackage("net.lyu323.unified")); } catch (Throwable ignored) {}
                 proc = null;
                 startedAt = 0;
-                stopForeground(true);
+                if (lastError.length() > 0) {
+                    try {
+                        NotificationManager nmx = (NotificationManager)
+                                getSystemService(Context.NOTIFICATION_SERVICE);
+                        nmx.notify(1, buildNotification());
+                        stopForeground(false);   // 保留失败通知，用户能看到原因
+                    } catch (Throwable tx) { stopForeground(true); }
+                } else {
+                    stopForeground(true);
+                }
                 stopSelf();
             }
         }
@@ -368,6 +404,11 @@ public class FrpService extends Service {
                     + " --strict-config=" + (ki.strictConfig ? "支持" : "不支持"));
 
             String mode = prefs(this).getString("startMode", "config");
+            if ("official".equals(mode) && (officialFailed
+                    || prefs(this).getBoolean("officialFailed", false))) {
+                mode = "config";
+                append(this, "[启动器] 官方参数模式已禁用，使用配置文件 -c 启动");
+            }
             List<String> cmd = new ArrayList<String>();
             cmd.add(bin.getAbsolutePath());
             if ("official".equals(mode) && ki.idToken) {
@@ -473,6 +514,26 @@ public class FrpService extends Service {
                 || o.contains("flag provided but not defined")) && dur < 8000) {
             e.fatal = true;
             e.reason = "内核不支持传入的启动参数";
+        }
+        // 第十七步：服务端明确拒绝（登录/认证/违规封禁/隧道不存在）属于「再试也没用」，
+        // 直接判 fatal 并把原因交给通知栏与客户端，不再挂 5 次重连。
+        String lo = o.toLowerCase();
+        if (!e.fatal && dur < 20000) {
+            String[] deny = {
+                "login to the server failed", "authorization failed", "auth failed",
+                "invalid token", "token is invalid", "token error", "authentication failed",
+                "access denied", "forbidden", "banned", "violation", "illegal",
+                "tunnel not found", "tunnel disabled", "proxy not found",
+                "user not found", "incorrect token", "invalid user", "not allowed",
+                "已被禁用", "违规", "封禁", "认证失败", "令牌无效", "登录失败"
+            };
+            for (int q = 0; q < deny.length; q++) {
+                if (lo.contains(deny[q])) {
+                    e.fatal = true;
+                    e.reason = "服务端拒绝连接（" + deny[q] + "）";
+                    break;
+                }
+            }
         }
         return e;
     }
@@ -650,7 +711,54 @@ public class FrpService extends Service {
         return n < 0 ? 0 : n;
     }
 
+    /** 取内核输出里第一行有意义的错误，别把几百行日志塞进通知。 */
+    public static String firstErrorLine(String out) {
+        if (out == null) return "无输出";
+        String[] ls = out.split("\n");
+        for (int i = 0; i < ls.length; i++) {
+            String t = ls[i].trim();
+            if (t.length() < 4 || t.startsWith("[启动器]") || t.startsWith("[内核]")) continue;
+            return t.length() > 90 ? t.substring(0, 90) + "…" : t;
+        }
+        return "内核无输出";
+    }
+
+    /** 给人看的阶段：运行中 / 连接中 / 重连 N/M / 启动失败 / 未运行。 */
+    public static String phase() {
+        if (running) return "● 运行中";
+        if (waiting) return "◌ 重连中 " + reconnectAttempt + "/" + reconnectMax;
+        if (starting) return "◌ 连接中";
+        if (lastError.length() > 0) return "✕ 启动失败";
+        return "○ 未运行";
+    }
+    public static boolean isBusy() { return running || waiting || starting; }
+    public static boolean isFailed() { return lastError.length() > 0 && !isBusy(); }
+    public static String lastError() { return lastError; }
+    public static int reconnectInfo() { return reconnectAttempt; }
+    /** 守护本次已运行多久：重连期间也真实走字，不再显示「—」。 */
+    public static String guardUptime() {
+        if (guardStartedAt <= 0) return "";
+        long sec = (System.currentTimeMillis() - guardStartedAt) / 1000;
+        long hh = sec / 3600, mm = (sec % 3600) / 60, ss = sec % 60;
+        return hh > 0 ? String.format("%d:%02d:%02d", hh, mm, ss)
+                : String.format("%02d:%02d", mm, ss);
+    }
+    public static String guardStartText() {
+        if (guardStartedAt <= 0) return "—";
+        return new java.text.SimpleDateFormat("yyyy/MM/dd HH:mm:ss",
+                java.util.Locale.getDefault()).format(new java.util.Date(guardStartedAt));
+    }
+    public static String guardStartShort() {
+        if (guardStartedAt <= 0) return "—";
+        return new java.text.SimpleDateFormat("HH:mm:ss",
+                java.util.Locale.getDefault()).format(new java.util.Date(guardStartedAt));
+    }
+
     public static String stateLabel() {
+        return phase();
+    }
+    /** 兼容旧调用方（部分历史代码仍直接拼状态串）。 */
+    public static String stateLabelLegacy() {
         if (running) return "● 运行中";
         if (waiting) return "◌ 重连等待中";
         return "○ 未运行";
@@ -838,14 +946,17 @@ public class FrpService extends Service {
         String conn = sp.getString("tunnelConn", "").trim();
         String pstate = sp.getString("tunnelState", "").trim();
         String kernel = "未知".equals(ki.version) ? "检测中" : ki.version;
-        String state = userStopped ? "■ 停止中" : running ? "● 运行中"
-                : waiting ? "◌ 重连中" : "○ 未运行";
+        String state = userStopped ? "■ 停止中" : phase();
         String up = Units.speed(Traffic.txSpeed, binary);
         String down = Units.speed(Traffic.rxSpeed, binary);
         long[] tot = Traffic.grandTotal();
-        String uptime = running ? FrpService.uptime() : "—";
+        String uptime = guardUptime().length() > 0 ? guardUptime() : "00:00";
         String watchdog = sp.getBoolean("watchdog", true)
                 ? "开启 · 上限 " + maxRestart(this) + " 次" : "关闭";
+        final String detailLine = isFailed() ? lastError
+                : (waiting ? "第 " + reconnectAttempt + " / " + reconnectMax + " 次重连 · "
+                        + firstErrorLine(lastFatal.length() > 0 ? lastFatal : "等待节点响应")
+                        : (starting ? "正在连接节点…" : ""));
         int proxyCount = totalProxyCount();
         final int density = sp.getInt("notifyDensity", 0);  // 0紧凑 1标准 2全量
         final boolean silentMode = Privacy.silent(this);
@@ -914,8 +1025,11 @@ public class FrpService extends Service {
         if (onlyWeb) line = "http://127.0.0.1:" + net.lyu323.chmlfrp.BuiltinWeb.port()
                 + " · 访问 " + net.lyu323.chmlfrp.BuiltinWeb.hits() + " 次";
 
-        if (running && uptime.length() > 0)
-            line = line + "  \u00b7  \u5df2\u8fd0\u884c " + uptime;
+        if (isBusy())
+            line = line + "  \u00b7  \u5df2\u8fd0\u884c " + uptime
+                    + (waiting ? "  \u00b7  \u91cd\u8fde " + reconnectAttempt + "/" + reconnectMax : "");
+        else if (isFailed())
+            line = "\u542f\u52a8\u5931\u8d25  \u00b7  " + lastError;
 
         Notification.Builder b;
         if (Build.VERSION.SDK_INT >= 26) b = new Notification.Builder(this, "frp");
@@ -938,24 +1052,27 @@ public class FrpService extends Service {
         b.setContentTitle(title)
                 .setContentText(line)
                 .setContentIntent(pi)
-                .setOngoing(true)
+                .setOngoing(!isFailed())
                 .setOnlyAlertOnce(true)
                 .setVisibility(Notification.VISIBILITY_PUBLIC);
-        if (running && startedAt > 0) {
-            b.setWhen(startedAt);
+        if (guardStartedAt > 0) {
+            b.setWhen(guardStartedAt);
             b.setShowWhen(true);
-        }
-        if (running && startedAt > 0)
-            b.setSubText("\u5f00\u59cb " + startedAtShort() + "  \u00b7  \u5df2\u8fd0\u884c " + uptime);
-        else if (node.length() > 0) b.setSubText(node);
+            b.setSubText("\u5f00\u59cb " + guardStartShort()
+                    + "  \u00b7  \u5df2\u8fd0\u884c " + uptime
+                    + (waiting ? "  \u00b7  \u91cd\u8fde " + reconnectAttempt + "/" + reconnectMax : "")
+                    + (isFailed() ? "  \u00b7  \u542f\u52a8\u5931\u8d25" : ""));
+        } else if (node.length() > 0) b.setSubText(node);
 
         // 展开内容按「密度」生成：OriginOS 等 ROM 对 BigTextStyle 行数有硬上限
         // （截图里只显示到「守护 关闭」就被截断了），默认紧凑只给 5 行关键信息。
         StringBuilder big = new StringBuilder();
-        if (running && startedAt > 0) {
-            big.append("\u5f00\u59cb  ").append(startedAtText()).append('\n');
+        if (guardStartedAt > 0) {
+            big.append("\u5f00\u59cb  ").append(guardStartText()).append('\n');
             big.append("\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500").append('\n');
         }
+        if (detailLine.length() > 0)
+            big.append("\u9636\u6bb5  ").append(detailLine).append('\n');
         if (density == 0 || silentMode) {
             big.append(state).append("  \u00b7  \u5df2\u8fd0\u884c ").append(uptime);
             if (proxyCount > 1) big.append(" · ").append(proxyCount).append(" 条隧道");

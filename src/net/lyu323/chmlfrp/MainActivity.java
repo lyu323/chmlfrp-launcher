@@ -101,6 +101,10 @@ public class MainActivity extends Activity {
     private static final int REQ_WEB_HTML = 1001;
     private AlertDialog bindPopup;
     private String officialSyncAt = "";
+    private Toast lastToast;
+    private String lastToastText = "";
+    private long lastToastAt = 0;
+    private boolean chmWarned = false;
     private long lastOfficialPull = 0;
     private TextView accV, cfgV, stateV, nodeCountV, darkToastV;
     private EditText searchV;
@@ -181,6 +185,18 @@ public class MainActivity extends Activity {
                 boolean changed = syncLocalStates();
                 if (changed && sel == 0) renderTunnelCards();
                 if (stateV != null) stateV.setText(stateText());
+                // 第十七步：服务明确判失败后自动复位，卡片回到「启动」，不再一直挂「重连中」
+                try {
+                    boolean failed = FrpService.isFailed();
+                    if (failed && !chmWarned) {
+                        chmWarned = true;
+                        saveActiveNames(new java.util.LinkedHashSet<String>());
+                        try { startService(new Intent(MainActivity.this, FrpService.class).setAction(FrpService.ACTION_STOP)); } catch (Throwable ignored) {}
+                        logEx("状态", "E", "启动失败，已复位本机启动状态 · " + shortErr(FrpService.lastError()));
+                        darkToast("启动失败：" + shortErr(FrpService.lastError()));
+                        if (sel == 0) renderTunnelCards();
+                    } else if (!failed) chmWarned = false;
+                } catch (Throwable ignored) {}
                 // 第十六步：本机跑着时每 12 秒回查官方在线状态，不再拿缓存当「在线」
                 long now = System.currentTimeMillis();
                 if (sp.getBoolean("setAutoSyncOfficial", true) && hasRunningCard()
@@ -444,9 +460,9 @@ public class MainActivity extends Activity {
     private View tunnelCard(final Card c) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(15), dp(14), dp(15), dp(13));
+        card.setPadding(dp(13), dp(12), dp(13), dp(11));
         GradientDrawable g = new GradientDrawable();
-        g.setColor(isMarked(c, "disabled") ? 0xFFF5F1F2 : (c.running ? 0xFFFCF4F7 : CARD));
+        g.setColor(isMarked(c, "disabled") ? 0xFFF5F1F2 : ((c.running && !c.local.contains("失败")) ? 0xFFFCF4F7 : CARD));
         g.setCornerRadius(dp(16)); g.setStroke(1, c.running ? 0xFFF1D8E1 : LINE);
         card.setBackground(g);
 
@@ -488,12 +504,14 @@ public class MainActivity extends Activity {
         if (c.type.length() > 0) meta.append(meta.length() > 0 ? "  \u00b7  " : "").append(c.type.toUpperCase());
         meta.append(meta.length() > 0 ? "  \u00b7  " : "").append("\u8fde\u63a5 ")
              .append(c.conn.length() > 0 ? c.conn : "0");
-        card.addView(kv("\u672c\u5730\u5730\u5740", localFull.length() > 0 ? localFull : "\u2014"), lp(0, 9));
-        card.addView(kv("\u96a7\u9053\u4fe1\u606f", meta.toString()), lp(0, 4));
-        card.addView(kv("官方面板", off
-                + (officialSyncAt.length() > 0 ? "  ·  同步于 " + officialSyncAt : "")), lp(0, 4));
-        card.addView(kv("本机进程", c.running ? "运行中" : "未运行"), lp(0, 4));
-        if (c.running && !"在线".equals(off)) {
+        card.addView(kv("本地地址", localFull.length() > 0 ? localFull : "—"), lp(0, 9));
+        String stateLine = "官方 " + off
+                + "  ·  本机 " + (c.local.length() > 0
+                        ? shortState(c.local) : (c.running ? "运行中" : "未运行"))
+                + "  ·  连接 " + (c.conn.length() > 0 ? c.conn : "0")
+                + (officialSyncAt.length() > 0 ? "  ·  " + officialSyncAt : "");
+        card.addView(kv("状态", stateLine), lp(0, 4));
+        if ("本机运行中".equals(c.local) && !"在线".equals(off)) {
             TextView warn = sub("⚠  本机已启动，官方仍显示离线  ·  点此重新校准", 11);
             warn.setTextColor(0xFFC05A76);
             warn.setSingleLine(false);
@@ -1576,9 +1594,10 @@ public class MainActivity extends Activity {
         r.setPadding(0, dp(5), 0, 0);
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.addView(sub(k, 13), new LinearLayout.LayoutParams(0, WRAP, 0.9f));
-        TextView x = title(v, 13, false);
-        x.setSingleLine(false);
-        r.addView(x, new LinearLayout.LayoutParams(0, WRAP, 1.1f));
+        TextView x = title(v, 12, false);
+        x.setSingleLine(true);
+        x.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        r.addView(x, new LinearLayout.LayoutParams(0, WRAP, 1.25f));
         return r;
     }
     private View loadBar(int pct) {
@@ -2679,10 +2698,10 @@ public class MainActivity extends Activity {
                     }
                 }), lp(0, 10));
         setBoxV.addView(setSwitchRow("⚑", "单隧道优先官方参数启动",
-                "用 -u 令牌 -p 隧道ID 启动（官方客户端同款），内核不支持时自动回落配置模式",
-                sp.getBoolean("setOfficialMode", true), new View.OnClickListener() {
+                "实验性：用 -u 令牌 -p 隧道ID 启动；默认关闭（默认 -c 配置模式更稳），失败会自动回落",
+                sp.getBoolean("setOfficialMode", false), new View.OnClickListener() {
                     @Override public void onClick(View v) {
-                        boolean on = !sp.getBoolean("setOfficialMode", true);
+                        boolean on = !sp.getBoolean("setOfficialMode", false);
                         sp.edit().putBoolean("setOfficialMode", on).commit();
                         logEx("设置", "I", "单隧道官方参数启动 = " + on);
                         renderSettings(); toast(on ? "已开启，下次启动生效" : "已关闭");
@@ -2966,7 +2985,17 @@ public class MainActivity extends Activity {
     }
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
     private void toast(String s) {
-        Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
+        long now = System.currentTimeMillis();
+        if (s.equals(lastToastText) && now - lastToastAt < 1500) {
+            try { appendLog(s); } catch (Throwable ignored) {}
+            return;
+        }
+        lastToastText = s; lastToastAt = now;
+        try { if (lastToast != null) lastToast.cancel(); } catch (Throwable ignored) {}
+        try {
+            lastToast = Toast.makeText(this, s, Toast.LENGTH_SHORT);
+            lastToast.show();
+        } catch (Throwable ignored) {}
         try { appendLog(s); } catch (Throwable ignored) {}
     }
     private void log(String s) { try { appendLog(s); } catch (Throwable ignored) {} }
@@ -2981,6 +3010,21 @@ public class MainActivity extends Activity {
     }
 
     /** 结构化日志：时间 + 级别 + 来源 + 正文，日志页能一眼看出是哪条隧道、哪个地址。 */
+    private String shortPhase(String p) {
+        if (p == null) return "";
+        String x = p.replace("◌", "").replace("●", "").replace("✕", "").replace("○", "").trim();
+        return x.length() > 14 ? x.substring(0, 14) : x;
+    }
+    private String shortErr(String e) {
+        if (e == null) return "";
+        String x = e.replace('\n', ' ').replace('\r', ' ').trim();
+        return x.length() > 46 ? x.substring(0, 46) + "…" : x;
+    }
+    private String shortState(String s) {
+        if (s == null || s.length() == 0) return "";
+        String x = s.replace("本机", "").replace("  ·  ", "·").trim();
+        return x.length() > 22 ? x.substring(0, 22) + "…" : x;
+    }
     private String nowHms() {
         return new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
                 .format(new java.util.Date());
@@ -3769,25 +3813,38 @@ public class MainActivity extends Activity {
     private boolean syncLocalStates() {
         boolean changed = false;
         String chm = "", cpo = "";
-        try { chm = FrpService.stateLabel(); } catch (Throwable ignored) {}
-        
-        boolean chmRun = chm.contains("\u8fd0\u884c\u4e2d") && !chm.contains("\u672a\u8fd0\u884c");
-        boolean cpoRun = cpo.contains("\u8fd0\u884c\u4e2d") && !cpo.contains("\u672a\u8fd0\u884c");
+        boolean chmBusy = false, chmFailed = false;
+        String chmErr = "";
+        try {
+            chm = FrpService.stateLabel();
+            chmBusy = FrpService.isBusy();
+            chmFailed = FrpService.isFailed();
+            chmErr = FrpService.lastError();
+        } catch (Throwable ignored) {}
+        boolean cpoBusy = false, cpoFailed = false;
+        String cpoErr = "";
+        boolean chmRun = chm.contains("运行中") && !chm.contains("未运行");
+        boolean cpoRun = cpo.contains("运行中") && !cpo.contains("未运行");
         java.util.HashSet<String> loaded = chmLoadedNames();
+        java.util.LinkedHashSet<String> wanted = activeNames();
         for (int i = 0; i < cards.size(); i++) {
             Card c = cards.get(i);
             boolean run;
             String label;
             if ("CHM".equals(c.src)) {
-                // frpc 一次只加载一份 current.conf：只有段名命中的隧道才算本机运行中
+                boolean want = wanted.contains(c.name);
                 run = chmRun && loaded.contains(c.name);
-                label = run ? "\u672c\u673a\u8fd0\u884c\u4e2d" : (chmRun ? "\u672c\u673a\u672a\u52a0\u8f7d" : "");
+                if (run) label = "本机运行中";
+                else if (chmBusy && want) { run = true; label = "本机连接中 · " + shortPhase(chm); }
+                else if (chmFailed && want) label = "本机启动失败 · " + shortErr(chmErr);
+                else label = chmRun ? "本机未加载" : "";
             } else {
-                // cpolar 一次启动会加载 yml 里全部 tunnels，全部标运行中是真实语义
-                run = cpoRun;
-                label = run ? "\u672c\u673a\u8fd0\u884c\u4e2d" : "";
-            }
-            boolean nr = (run != c.running) || !label.equals(c.local);
+                run = cpoRun || cpoBusy;
+                if (cpoFailed) label = "本机启动失败 · " + shortErr(cpoErr);
+                else if (cpoRun) label = "本机运行中";
+                else if (cpoBusy) { run = true; label = "本机连接中 · " + shortPhase(cpo); }
+                else label = "";
+            }            boolean nr = (run != c.running) || !label.equals(c.local);
             c.running = run; c.local = label;
             changed |= nr;
         }
@@ -3944,7 +4001,7 @@ public class MainActivity extends Activity {
         final String t = token();
         final java.util.List<Card> list = activeCards(set);
         if (list.isEmpty()) { toast("官方隧道列表为空，请先刷新"); return; }
-        toast("正在从官方拉取 " + list.size() + " 条隧道的配置…");
+        darkToast("正在从官方拉取 " + list.size() + " 条隧道的配置…");
         logEx("配置", "I", "开始拉取官方配置 · " + list.size() + " 条隧道 · " + tunnelNamesLine(list));
         new Thread(new Runnable() {
             @Override public void run() {
@@ -4007,11 +4064,30 @@ public class MainActivity extends Activity {
                 } catch (final Throwable e) {
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
-                            new AlertDialog.Builder(MainActivity.this).setTitle("启动失败")
-                                .setMessage("无法从官方拉取多隧道配置：" + e.getMessage()
-                                    + "\n\n请确认已登录、官方面板已创建隧道。")
-                                .setPositiveButton("知道", null).show();
-                            logEx("配置", "E", "拉取失败：" + e.getMessage());
+                            saveActiveNames(new java.util.LinkedHashSet<String>());
+                            try {
+                                startService(new Intent(MainActivity.this, FrpService.class)
+                                        .setAction(FrpService.ACTION_STOP));
+                            } catch (Throwable ignored) {}
+                            logEx("配置", "E", "拉取失败：" + e.getMessage()
+                                    + " · 已复位本机启动状态并停止残留守护进程");
+                            TextView tv = new TextView(MainActivity.this);
+                            tv.setText("官方返回：" + e.getMessage()
+                                    + "\n\n已复位本机启动状态、停止残留守护进程，可直接重试；"
+                                    + "若持续失败请到日志页看内核输出，或去官方面板确认隧道是否被限制。");
+                            tv.setTextSize(13); tv.setTextColor(TEXT);
+                            tv.setPadding(dp(4), dp(4), dp(4), dp(4));
+                            final AlertDialog[] holder = new AlertDialog[1];
+                            View ok = btn("知道了", true, null);
+                            ok.setOnClickListener(new View.OnClickListener() {
+                                @Override public void onClick(View v) {
+                                    try { if (holder[0] != null) holder[0].dismiss(); } catch (Throwable ignored) {}
+                                }
+                            });
+                            holder[0] = cardDialog("启动失败 · 无法拉取官方配置",
+                                    "已复位本机状态 · 隧道 " + list.size() + " 条",
+                                    tv, new View[]{ok});
+                            renderTunnelCards();
                         }
                     });
                 }
@@ -4062,7 +4138,7 @@ public class MainActivity extends Activity {
             // 让 frps 把隧道登记到官方面板；内核不支持时服务自动回落 config 模式。
             java.util.List<Card> act = activeCards(activeNames());
             String mode = "config", ut = "", pid = "";
-            if (sp.getBoolean("setOfficialMode", true) && act.size() == 1
+            if (sp.getBoolean("setOfficialMode", false) && act.size() == 1
                     && act.get(0).id.length() > 0) {
                 mode = "official"; ut = token(); pid = act.get(0).id;
             }
