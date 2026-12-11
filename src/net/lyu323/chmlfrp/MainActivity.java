@@ -517,8 +517,9 @@ public class MainActivity extends Activity {
         card.addView(kv("状态", stateLine), lp(0, 4));
         card.addView(sub("同步 " + (officialSyncAt.length() > 0 ? officialSyncAt : "—")
                 + "  ·  连接 " + (c.conn.length() > 0 ? c.conn : "0"), 10), lp(0, 3));
+        String[] tv = truth();
         String pb = probeBadge();
-        if (c.running && pb.startsWith("⚠")) {
+        if (c.running && truthWarning()) {
             TextView pw = sub(pb + "  ·  点此重新校准", 11);
             pw.setTextColor(0xFFC05A76); pw.setSingleLine(false);
             pw.setPadding(dp(11), dp(9), dp(11), dp(9));
@@ -529,23 +530,32 @@ public class MainActivity extends Activity {
                 @Override public void onClick(View v) { recalibrate(c); }
             });
             card.addView(pw, lp(0, 8));
-            if (probeMsg().length() > 0) {
-                TextView why = sub(probeMsg(), 10);
-                why.setSingleLine(false);
-                why.setTextColor(0xFFA77C88);
+            if (tv[2].length() > 0) {
+                TextView why = sub(tv[2], 10);
+                why.setSingleLine(false); why.setTextColor(0xFFA77C88);
                 card.addView(why, lp(0, 3));
+            }
+            if (tv[3].length() > 0) {
+                TextView how = sub("建议：" + tv[3], 10);
+                how.setSingleLine(false); how.setTextColor(0xFF8E7D84);
+                card.addView(how, lp(0, 3));
+            }
+            if (tv[4].length() > 0) {
+                TextView nt = sub(tv[4], 10);
+                nt.setSingleLine(false); nt.setTextColor(0xFF3E9B6C);
+                card.addView(nt, lp(0, 3));
             }
         }
         if ("本机运行中".equals(c.local) && !"在线".equals(off)) {
-            TextView warn = sub("⚠  本机已启动，官方仍显示离线  ·  点此重新校准", 11);
-            warn.setTextColor(0xFFC05A76);
+            TextView warn = sub("◌ 官网状态可能延迟 1-2 分钟（本机已启动）· 以实时流量为准  ·  点此强制回查", 11);
+            warn.setTextColor(MUTED);
             warn.setSingleLine(false);
             warn.setPadding(dp(11), dp(9), dp(11), dp(9));
             GradientDrawable wg = new GradientDrawable();
-            wg.setColor(0xFFFDEEF2); wg.setCornerRadius(dp(11)); wg.setStroke(1, 0xFFF3D6DF);
+            wg.setColor(0xFFF7F1F3); wg.setCornerRadius(dp(11)); wg.setStroke(1, 0xFFEADDE2);
             warn.setBackground(wg);
             warn.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { recalibrate(c); }
+                @Override public void onClick(View v) { forceRefreshOfficial(); }
             });
             card.addView(warn, lp(0, 8));
         }
@@ -2070,14 +2080,24 @@ public class MainActivity extends Activity {
                 + (net.lyu323.chmlfrp.BuiltinWeb.lastPath().length() > 0 ? net.lyu323.chmlfrp.BuiltinWeb.lastPath() : "—")
                 + " " + net.lyu323.chmlfrp.BuiltinWeb.lastTime(), 11);
         c1.addView(webHitV, lp(0, 6));
-        String tp = probeMsg();
-        if (tp.length() > 0) {
-            TextView pv = sub("探活：" + tp, 10);
+        String[] tv2 = truth();
+        if (tv2[2].length() > 0) {
+            TextView pv = sub("探活：" + tv2[2], 10);
             pv.setTextColor(0xFFB8657C); pv.setSingleLine(false);
             c1.addView(pv, lp(0, 6));
         }
-        c1.addView(sub("前台服务常驻；每 3 秒探本地、8 秒探公网，状态不靠猜。"
-                + "若节点返回「页面不存在」，通常是隧道未注册或域名与配置不一致，可点隧道卡重新校准。", 10), lp(0, 8));
+        if (tv2[3].length() > 0) {
+            TextView ph = sub("建议：" + tv2[3], 10);
+            ph.setTextColor(0xFF8E7D84); ph.setSingleLine(false);
+            c1.addView(ph, lp(0, 4));
+        }
+        if (tv2[4].length() > 0) {
+            TextView pn = sub(tv2[4], 10);
+            pn.setTextColor(0xFF3E9B6C); pn.setSingleLine(false);
+            c1.addView(pn, lp(0, 4));
+        }
+        c1.addView(sub("前台服务常驻；每 3 秒探本地、8 秒探公网，探活会用官方配置里所有 HTTP 域名逐个试 Host 头，"
+                + "连续 2 次一致才切状态。节点返回「页面不存在」是 HTTP vhost 未命中，不是隧道未注册。", 10), lp(0, 8));
         toolsBoxV.addView(c1, lp(0, 10));
 
         // ---------------------------------------------------------- 网站内容：可编辑 / 可上传 / 可恢复
@@ -2912,9 +2932,13 @@ public class MainActivity extends Activity {
             android.content.SharedPreferences pp = getSharedPreferences("chmlfrp", MODE_PRIVATE);
             setBoxV.addView(kv("锁与恢复", net.lyu323.chmlfrp.BuiltinWeb.lockLine()
                     + "  ·  自动恢复 " + pp.getInt("autoRecover", 0) + " 次"), lp(0, 4));
+            String[] lt = truth();
+            setBoxV.addView(kv("链路真相", lt[1].length() > 0 ? lt[1] : "—"), lp(0, 4));
+            TextView ld = sub(LinkTruth.diag(this, "chmlfrp", "chmlfrp"), 10);
+            ld.setSingleLine(false); setBoxV.addView(ld, lp(0, 3));
             setBoxV.addView(kv("本地探活", "本机 " + probeLocal()
                     + "  ·  公网 " + probePublic()), lp(0, 4));
-            TextView pm = sub("探活：" + probeMsg(), 10);
+            TextView pm = sub("原始探活：" + probeMsg(), 10);
             pm.setSingleLine(false); setBoxV.addView(pm, lp(0, 3));
         } catch (Throwable ignored) {}
         TextView hint = sub(RomCompat.hint(), 10);
@@ -3250,23 +3274,14 @@ public class MainActivity extends Activity {
         try { return getSharedPreferences("chmlfrp", MODE_PRIVATE).getString("probeMsg", ""); }
         catch (Throwable t) { return ""; }
     }
-    private String probeBadge() {
-        String p = probePublic(), l = probeLocal();
-        if ("404".equals(p)) return "⚠ 公网未连通";
-        if ("fail".equals(p)) return "⚠ 公网无响应";
-        if ("fail".equals(l)) return "⚠ 本地服务无响应";
-        if ("ok".equals(p)) return "✓ 公网可访问";
-        return "";
-    }
+    private String probeBadge() { return LinkTruth.badge(this, "chmlfrp", "chmlfrp"); }
     private String webTruth() {
         if (!net.lyu323.chmlfrp.BuiltinWeb.isRunning()) return "○ 未运行";
-        String p = probePublic(), l = probeLocal();
-        if ("404".equals(p)) return "⚠ 公网返回「页面不存在」· 隧道未注册";
-        if ("fail".equals(p)) return "⚠ 隧道在线但公网探测未通过";
-        if ("fail".equals(l)) return "⚠ 内置网站端口未响应";
-        if ("ok".equals(p)) return "✓ 本地与公网均可访问";
-        if ("stopped".equals(l)) return "● 运行中（未启用内置网站）";
-        return "● 运行中（正在探活…）";
+        String[] t = truth();
+        if (LinkTruth.OK.equals(t[0])) return "✓ 本地与公网均可访问";
+        if (LinkTruth.IDLE.equals(t[0])) return "● 运行中（正在确认链路…）";
+        String full = LinkTruth.full(this, "chmlfrp", "chmlfrp");
+        return full.length() > 0 ? full : "● 运行中（正在探活…）";
     }
 
     /** 机主放入可下载文件：支持多选，文件名安全化后落到 web_files。 */
@@ -3492,6 +3507,35 @@ public class MainActivity extends Activity {
         } catch (Throwable t) { toast("失败：" + t.getMessage()); }
     }
 
+    /** 第二十步：所有 UI 读同一份「链路真相」，不再各算各的。 */
+    private String[] truth() { return LinkTruth.readAny(this, "chmlfrp", "chmlfrp"); }
+    private boolean truthWarning() { return LinkTruth.isWarning(this, "chmlfrp", "chmlfrp"); }
+    private void forceRefreshOfficial() {
+        lastPull = 0;
+        try { pullRemote(true); } catch (Throwable ignored) {}
+        toast("已强制回查官方状态（官网可能延迟 1-2 分钟）");
+        logEx("校准", "I", "强制回查官方在线状态 · 不重启隧道 · 以实时流量为准");
+        renderTunnelCards();
+    }
+    /** 比对官方配置里的 HTTP 域名与卡片连接地址，定位「页面不存在」的真正原因。 */
+    private String configDomainDiag(Card c) {
+                try {
+            String cfg = Config.readCurrent(this);
+            String[] eps = Config.endpoints(cfg);
+            StringBuilder j = new StringBuilder();
+            for (int q = 0; q < eps.length; q++) {
+                String h = eps[q].replaceAll("^https?://", "").replaceAll("/.*$", "");
+                if (j.length() > 0) j.append(" / ");
+                j.append(h);
+            }
+            String dom = c.domain.replaceAll("^https?://", "").replaceAll("/.*$", "");
+            boolean match = j.toString().contains(dom) || dom.length() == 0;
+            return "配置 HTTP 域名 [" + (j.length() > 0 ? j.toString() : "未解析到")
+                    + "] · 卡片 [" + (dom.length() > 0 ? dom : "—") + "] · "
+                    + (match ? "✓ 一致" : "⚠ 不一致，节点会返回「页面不存在」");
+        } catch (Throwable t) { return "配置域名比对不可用：" + t.getMessage(); }
+    }
+
     private String nowHms() {
         return new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
                 .format(new java.util.Date());
@@ -3503,18 +3547,30 @@ public class MainActivity extends Activity {
     /** 手动校准：重新拉官方配置 + 重启 + 再回查官方状态。 */
     private void recalibrate(final Card c) {
         logEx("校准", "I", "手动校准 · " + cardDetail(c)
-                + " · 重新拉取官方配置并重启，随后回查官方在线状态");
-        toast("正在重新拉取官方配置并重启…");
+                + " · 清探活去抖、重拉官方配置并重启，随后两次回查官方状态");
+        toast("正在重拉官方配置并重启…");
+        try {
+            // 清掉去抖计数，让校准后第一轮探活立即生效
+            getSharedPreferences("chmlfrp", MODE_PRIVATE).edit()
+                    .remove("probePending").remove("probePendingCnt")
+                    .putString("probePublic", "").commit();
+        } catch (Throwable ignored) {}
         try { stopFor(c.src, c); } catch (Throwable ignored) {}
         h.postDelayed(new Runnable() { @Override public void run() {
             try { startFor(c.src, c); } catch (Throwable ignored) {}
         } }, 1200);
         h.postDelayed(new Runnable() { @Override public void run() {
-            try { pullTunnels(); renderTunnelCards(); } catch (Throwable ignored) {}
-            logEx("校准", "I", "校准完成 · 已回查官方状态 · 同步于 " + officialSyncAt
-                    + " · " + cardDetail(c));
+            try { lastPull = 0; pullTunnels(); renderTunnelCards(); } catch (Throwable ignored) {}
+            logEx("校准", "I", "校准回查 1/2 · 同步于 " + officialSyncAt
+                    + " · " + configDomainDiag(c));
         } }, 6000);
+        // 官网在线状态常滞后 1-2 分钟，补一次晚回查，避免刚启动就误判「官方离线」
+        h.postDelayed(new Runnable() { @Override public void run() {
+            try { lastPull = 0; pullTunnels(); renderTunnelCards(); } catch (Throwable ignored) {}
+            logEx("校准", "I", "校准回查 2/2（延迟补偿）· 同步于 " + officialSyncAt);
+        } }, 20000);
     }
+
     /** 隐藏后台：写 slim 偏好并真正把本任务从最近任务里排除。 */
     private void applyHideRecentsSetting() {
         try {
