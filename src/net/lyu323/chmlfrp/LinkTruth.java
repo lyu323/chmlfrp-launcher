@@ -45,7 +45,7 @@ public final class LinkTruth {
         try {
             SharedPreferences p = c.getSharedPreferences(spName, Context.MODE_PRIVATE);
             out[0] = p.getString(K_STATE, IDLE);
-            out[1] = p.getString(K_TITLE, "");
+            out[1] = p.getString(K_TITLE, "隧道未运行");
             out[2] = p.getString(K_MSG, "");
             out[3] = p.getString(K_HINT, "");
             out[4] = p.getString(K_NOTE, "");

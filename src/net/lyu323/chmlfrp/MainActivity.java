@@ -234,7 +234,7 @@ public class MainActivity extends Activity {
         dock.setOrientation(LinearLayout.HORIZONTAL);
         dock.setPadding(dp(6), dp(6), dp(6), dp(6));
         GradientDrawable dg = new GradientDrawable();
-        dg.setColor(0xF8FFFFFF); dg.setCornerRadius(dp(28)); dg.setStroke(1, 0x33FFFFFF);
+        dg.setColor(0xFFFFFFFF); dg.setCornerRadius(dp(28)); dg.setStroke(1, 0x33FFFFFF);
         dock.setBackground(dg); dock.setElevation(dp(6));
         for (int i = 0; i < 6; i++) {
             View t = tabItem(TABS[i], i);
@@ -2271,7 +2271,491 @@ public class MainActivity extends Activity {
         } catch (Throwable t) { toast(msg); }
     }
 
+    private int communityTab = 0;
+    private String communityCat = "\u5168\u90e8", communityQuery = "";
+    private int communitySort = 0;
+
+    private String nz(String s, String d) { return s == null || s.length() == 0 ? d : s; }
+
+    /** 社区页内部二级导航：帖子广场 / 我的 / 发现。 */
+    private View buildCommunityNav() {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.HORIZONTAL);
+        wrap.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout seg = new LinearLayout(this);
+        seg.setOrientation(LinearLayout.HORIZONTAL);
+        seg.setPadding(dp(5), dp(5), dp(5), dp(5));
+        GradientDrawable sg = new GradientDrawable();
+        sg.setColor(0xFFFFFFFF); sg.setCornerRadius(dp(22)); sg.setStroke(1, LINE);
+        seg.setBackground(sg); seg.setElevation(dp(3));
+        final String[] lb = {"\u5e16\u5b50\u5e7f\u573a", "\u6211\u7684", "\u53d1\u73b0"};
+        final String[] ic = {"\u25a4", "\u263a", "\u2726"};
+        for (int i = 0; i < 3; i++) {
+            final int idx = i;
+            boolean on = communityTab == i;
+            LinearLayout it = new LinearLayout(this);
+            it.setOrientation(LinearLayout.VERTICAL);
+            it.setGravity(Gravity.CENTER);
+            it.setPadding(dp(3), dp(6), dp(3), dp(6));
+            GradientDrawable ig = new GradientDrawable();
+            ig.setColor(on ? ACCENT : 0x00000000); ig.setCornerRadius(dp(17));
+            it.setBackground(ig);
+            TextView a = new TextView(this);
+            a.setText(ic[i]); a.setTextSize(11); a.setTextColor(on ? Color.WHITE : ACCENT);
+            a.setGravity(Gravity.CENTER);
+            it.addView(a, lp(0, 0));
+            TextView t = new TextView(this);
+            t.setText(lb[i]); t.setTextSize(10); t.setGravity(Gravity.CENTER);
+            t.setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
+            t.setTextColor(on ? Color.WHITE : MUTED);
+            it.addView(t, lp(0, 1));
+            it.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    communityTab = idx; renderTools();
+                }
+            });
+            seg.addView(it, new LinearLayout.LayoutParams(0, WRAP, 1));
+        }
+        wrap.addView(seg, new LinearLayout.LayoutParams(0, WRAP, 1));
+        TextView add = new TextView(this);
+        add.setText("+"); add.setTextSize(22); add.setTextColor(Color.WHITE);
+        add.setGravity(Gravity.CENTER);
+        GradientDrawable ag = new GradientDrawable();
+        ag.setShape(GradientDrawable.OVAL); ag.setColor(ACCENT);
+        add.setBackground(ag); add.setElevation(dp(3));
+        add.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showPostEditor(null); }
+        });
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(dp(40), dp(40));
+        ap.leftMargin = dp(10);
+        wrap.addView(add, ap);
+        return wrap;
+    }
+
+    private View statStrip(int[] s) {
+        String[] lab = {"\u5e16\u5b50", "\u56de\u590d", "\u70b9\u8d5e", "\u4eca\u65e5\u65b0\u589e"};
+        LinearLayout line = row(null);
+        for (int i = 0; i < 4; i++) {
+            LinearLayout cell = new LinearLayout(this);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setGravity(Gravity.CENTER);
+            cell.setPadding(dp(4), dp(10), dp(4), dp(10));
+            GradientDrawable cg = new GradientDrawable();
+            cg.setColor(CARD); cg.setCornerRadius(dp(13)); cg.setStroke(1, LINE);
+            cell.setBackground(cg);
+            TextView v = title(String.valueOf(s[i]), 16, true);
+            v.setTextColor(ACCENT); v.setGravity(Gravity.CENTER);
+            cell.addView(v, lp(0, 0));
+            TextView l = sub(lab[i], 10); l.setGravity(Gravity.CENTER);
+            cell.addView(l, lp(0, 2));
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, WRAP, 1);
+            cp.rightMargin = i < 3 ? dp(6) : 0;
+            line.addView(cell, cp);
+        }
+        return line;
+    }
+    private TextView chip(String s, int color, boolean on) {
+        TextView t = new TextView(this);
+        t.setText(s); t.setTextSize(11); t.setGravity(Gravity.CENTER);
+        t.setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
+        t.setTextColor(on ? Color.WHITE : color);
+        t.setPadding(dp(13), dp(7), dp(13), dp(7));
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(on ? color : Color.argb(16, Color.red(color), Color.green(color), Color.blue(color)));
+        g.setCornerRadius(dp(999)); g.setStroke(1, on ? color : LINE);
+        t.setBackground(g);
+        return t;
+    }
+
     private void renderCommunity(LinearLayout box) {
+        box.addView(buildCommunityNav(), lp(0, 4));
+        if (communityTab == 0) renderForum(box);
+        else if (communityTab == 1) renderMine(box);
+        else renderDiscover(box);
+    }
+
+    private void renderForum(LinearLayout box) {
+        int[] s = CommunityStore.stats(MainActivity.this);
+        box.addView(statStrip(s), lp(0, 12));
+
+        LinearLayout main = card(null);
+        main.setPadding(dp(12), dp(12), dp(12), dp(12));
+        LinearLayout sr = row(null); sr.setGravity(Gravity.CENTER_VERTICAL);
+        final EditText se = new EditText(this);
+        se.setHint("\u641c\u7d22\u6807\u9898 / \u5185\u5bb9 / \u4f5c\u8005");
+        se.setText(communityQuery); se.setTextSize(12); se.setTextColor(TEXT);
+        se.setSingleLine(true); se.setPadding(dp(11), dp(8), dp(11), dp(8));
+        se.setBackground(editBg());
+        sr.addView(se, new LinearLayout.LayoutParams(0, WRAP, 1));
+        sr.addView(btn("\u641c\u7d22", false, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                communityQuery = se.getText().toString().trim(); renderTools();
+            }
+        }), new LinearLayout.LayoutParams(WRAP, WRAP));
+        main.addView(sr, new LinearLayout.LayoutParams(MATCH, WRAP));
+        LinearLayout sr2 = row(null); sr2.setGravity(Gravity.CENTER_VERTICAL);
+        final String[] sorts = {"\u6392\u5e8f\uff1a\u6700\u65b0", "\u6392\u5e8f\uff1a\u6700\u70ed", "\u6392\u5e8f\uff1a\u6700\u591a\u56de\u590d"};
+        sr2.addView(btn(sorts[communitySort], false, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                communitySort = (communitySort + 1) % 3; renderTools();
+            }
+        }), lpw());
+        sr2.addView(btn("\u53d1\u5e16\u5b50", true, new View.OnClickListener() {
+            @Override public void onClick(View v) { showPostEditor(null); }
+        }), lpw());
+        sr2.addView(btn("\u5237\u65b0", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { renderTools(); }
+        }), lpw());
+        main.addView(sr2, new LinearLayout.LayoutParams(MATCH, WRAP));
+        LinearLayout chips = new LinearLayout(this);
+        chips.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < CommunityStore.CATS.length; i++) {
+            final String cat = CommunityStore.CATS[i];
+            TextView ch = chip(cat, ACCENT, cat.equals(communityCat));
+            ch.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { communityCat = cat; renderTools(); }
+            });
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(WRAP, WRAP);
+            cp.rightMargin = dp(7);
+            chips.addView(ch, cp);
+        }
+        android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        hs.addView(chips, new FrameLayout.LayoutParams(WRAP, WRAP));
+        main.addView(hs, lp(0, 10));
+        box.addView(main, lp(0, 10));
+
+        java.util.List<CommunityStore.Post> list = CommunityStore.query(
+                MainActivity.this, communityCat, communityQuery, communitySort, false);
+        int shown = Math.min(list.size(), 40);
+        for (int i = 0; i < shown; i++) box.addView(postCard(list.get(i)), lp(0, 8));
+        if (list.size() == 0) {
+            TextView e = sub("\u6ca1\u6709\u627e\u5230\u5e16\u5b50\uff0c\u70b9\u53f3\u4e0a\u89d2 + \u53d1\u7b2c\u4e00\u7bc7\u5427\u3002", 11);
+            e.setGravity(Gravity.CENTER); e.setSingleLine(false);
+            box.addView(e, lp(0, 22));
+        } else if (list.size() > shown) {
+            TextView m = sub("\u2026\u8fd8\u6709 " + (list.size() - shown) + " \u7bc7\uff0c\u7528\u641c\u7d22\u6216\u5206\u7c7b\u7b5b\u9009", 10);
+            m.setGravity(Gravity.CENTER); box.addView(m, lp(0, 10));
+        }
+        TextView foot = sub("\u5e16\u5b50\u4ec5\u4fdd\u5b58\u5728\u672c\u673a \u00b7 \u5f00\u542f\u8bbf\u5ba2\u7559\u8a00\u540e\uff0c\u522b\u4eba\u7ecf\u516c\u7f51\u57df\u540d\u4e5f\u80fd\u53d1\u5e16\u4e0e\u56de\u590d", 10);
+        foot.setSingleLine(false); foot.setGravity(Gravity.CENTER);
+        box.addView(foot, lp(0, 14));
+    }
+
+    private View postCard(final CommunityStore.Post p) {
+        LinearLayout c = card(null);
+        c.setPadding(dp(13), dp(12), dp(13), dp(12));
+        LinearLayout top = row(null); top.setGravity(Gravity.CENTER_VERTICAL);
+        if (p.pinned) top.addView(chip("\u7f6e\u9876", 0xFFB8657C, true), new LinearLayout.LayoutParams(WRAP, WRAP));
+        if (p.official) top.addView(chip("\u5b98\u65b9", 0xFF5B8DEF, true), new LinearLayout.LayoutParams(WRAP, WRAP));
+        if (p.guest) top.addView(chip("\u8bbf\u5ba2", 0xFF3E9B6C, true), new LinearLayout.LayoutParams(WRAP, WRAP));
+        TextView t = title(p.title, 14, true);
+        t.setSingleLine(false);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, WRAP, 1);
+        tp.leftMargin = dp(6);
+        top.addView(t, tp);
+        c.addView(top, new LinearLayout.LayoutParams(MATCH, WRAP));
+        TextView body = sub(CommunityStore.shortText(p.body, 88), 11);
+        body.setSingleLine(false); body.setMaxLines(2);
+        c.addView(body, lp(0, 7));
+        LinearLayout meta = row(null); meta.setGravity(Gravity.CENTER_VERTICAL);
+        TextView cat = chip(p.cat, 0xFF9B6CC6, false);
+        meta.addView(cat, new LinearLayout.LayoutParams(WRAP, WRAP));
+        TextView info = sub(p.author + " \u00b7 " + CommunityStore.ago(p.at)
+                + "  \u00b7 \u56de\u590d " + p.replies.size()
+                + " \u00b7 \u8d5e " + p.likes + " \u00b7 \u6d4f\u89c8 " + p.views, 10);
+        info.setSingleLine(true);
+        info.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(0, WRAP, 1);
+        ip.leftMargin = dp(8);
+        meta.addView(info, ip);
+        c.addView(meta, lp(0, 8));
+        c.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showPostDialog(p.id); }
+        });
+        return c;
+    }
+
+    private void showPostDialog(final String id) {
+        final AlertDialog[] dlgHolder = new AlertDialog[1];
+        CommunityStore.view(MainActivity.this, id);
+        final CommunityStore.Post p = CommunityStore.get(MainActivity.this, id);
+        if (p == null) { toast("\u5e16\u5b50\u4e0d\u5b58\u5728"); return; }
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(18), dp(12), dp(18), dp(8));
+        TextView h = title(p.title, 17, true); h.setSingleLine(false);
+        body.addView(h, lp(0, 0));
+        body.addView(sub("\u3010" + p.cat + "\u3011 " + p.author + " \u00b7 "
+                + CommunityStore.ago(p.at) + " \u00b7 \u8d5e " + p.likes
+                + " \u00b7 \u6d4f\u89c8 " + p.views, 10), lp(0, 6));
+        body.addView(hair(10));
+        TextView content = sub(p.body, 13); content.setSingleLine(false);
+        content.setTextColor(TEXT);
+        body.addView(content, lp(0, 8));
+        body.addView(hair(10));
+        body.addView(title("\u56de\u590d (" + p.replies.size() + ")", 13, true), lp(0, 10));
+        if (p.replies.isEmpty()) {
+            TextView e = sub("\u8fd8\u6ca1\u6709\u56de\u590d\uff0c\u6765\u62a2\u4e2a\u6c99\u53d1\u3002", 11);
+            body.addView(e, lp(0, 6));
+        }
+        for (int i = 0; i < p.replies.size(); i++) {
+            CommunityStore.Reply r = p.replies.get(i);
+            LinearLayout rc = new LinearLayout(this);
+            rc.setOrientation(LinearLayout.VERTICAL);
+            rc.setPadding(dp(11), dp(8), dp(11), dp(8));
+            GradientDrawable rg = new GradientDrawable();
+            rg.setColor(0xFFFFF8FA); rg.setCornerRadius(dp(11)); rg.setStroke(1, LINE);
+            rc.setBackground(rg);
+            rc.addView(sub((i + 1) + "\u697c  " + r.author
+                    + (r.guest ? "  \u00b7 \u8bbf\u5ba2" : "")
+                    + "  \u00b7 " + CommunityStore.ago(r.at), 10), lp(0, 0));
+            TextView rb = sub(r.body, 12); rb.setSingleLine(false);
+            rb.setTextColor(TEXT);
+            rc.addView(rb, lp(0, 4));
+            body.addView(rc, lp(0, 6));
+        }
+        final EditText reply = new EditText(this);
+        reply.setHint("\u5199\u4e0b\u56de\u590d\u2026"); reply.setTextSize(13);
+        reply.setTextColor(TEXT); reply.setSingleLine(false); reply.setMinLines(2);
+        reply.setPadding(dp(11), dp(9), dp(11), dp(9));
+        reply.setBackground(editBg());
+        body.addView(reply, lp(0, 12));
+        LinearLayout acts = row(null);
+        acts.addView(btn("\u53d1\u8868\u56de\u590d", true, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String x = reply.getText().toString().trim();
+                if (x.length() == 0) { toast("\u56de\u590d\u4e0d\u80fd\u4e3a\u7a7a"); return; }
+                CommunityStore.reply(MainActivity.this, id, x,
+                        sp.getString("communityAuthor", "\u672c\u673a\u673a\u4e3b"), false);
+                logEx("社区", "I", "回复帖子 · " + p.title);
+                toast("\u5df2\u56de\u590d"); renderTools();
+                if (dlgHolder[0] != null) dlgHolder[0].dismiss();
+                showPostDialog(id);
+            }
+        }), lpw());
+        acts.addView(btn(p.liked ? "\u5df2\u8d5e \u2665" : "\u70b9\u8d5e \u2665", false,
+            new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                CommunityStore.like(MainActivity.this, id); renderTools();
+                if (dlgHolder[0] != null) dlgHolder[0].dismiss();
+                showPostDialog(id);
+            }
+        }), lpw());
+        body.addView(acts, new LinearLayout.LayoutParams(MATCH, WRAP));
+        if (p.mine && !p.official) {
+            LinearLayout own = row(null);
+            own.addView(btn("\u7f16\u8f91", false, new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (dlgHolder[0] != null) dlgHolder[0].dismiss();
+                    showPostEditor(p);
+                }
+            }), lpw());
+            own.addView(btn(p.pinned ? "\u53d6\u6d88\u7f6e\u9876" : "\u7f6e\u9876", false,
+                new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    CommunityStore.pin(MainActivity.this, id); renderTools();
+                    if (dlgHolder[0] != null) dlgHolder[0].dismiss();
+                showPostDialog(id);
+                }
+            }), lpw());
+            own.addView(btn("\u5220\u9664", false, new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    new AlertDialog.Builder(MainActivity.this).setTitle("\u5220\u9664\u5e16\u5b50")
+                        .setMessage("\u5c06\u5220\u9664\u300c" + p.title + "\u300d\u53ca\u5176 " + p.replies.size()
+                                + " \u6761\u56de\u590d\uff0c\u4e0d\u53ef\u6062\u590d\u3002")
+                        .setPositiveButton("\u5220\u9664", new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d, int w) {
+                                CommunityStore.remove(MainActivity.this, id);
+                                logEx("社区", "I", "删除帖子 · " + p.title);
+                                if (dlgHolder[0] != null) dlgHolder[0].dismiss();
+                                toast("\u5df2\u5220\u9664"); renderTools();
+                            }
+                        }).setNegativeButton("\u53d6\u6d88", null).show();
+                }
+            }), lpw());
+            body.addView(own, new LinearLayout.LayoutParams(MATCH, WRAP));
+        }
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(body, new FrameLayout.LayoutParams(MATCH, WRAP));
+        try {
+            dlgHolder[0] = new AlertDialog.Builder(MainActivity.this).setTitle("\u5e16\u5b50\u8be6\u60c5")
+                .setView(sv).setPositiveButton("\u5173\u95ed", null).show();
+        } catch (Throwable t) { toast("\u65e0\u6cd5\u6253\u5f00\u5e16\u5b50"); }
+    }
+
+    private void showPostEditor(final CommunityStore.Post editing) {
+        LinearLayout b = new LinearLayout(this);
+        b.setOrientation(LinearLayout.VERTICAL);
+        b.setPadding(dp(18), dp(10), dp(18), dp(6));
+        b.addView(sub("\u6807\u9898", 11), lp(0, 4));
+        final EditText ti = new EditText(this);
+        ti.setHint("\u4e00\u53e5\u8bdd\u8bf4\u6e05\u695a"); ti.setTextSize(14);
+        ti.setTextColor(TEXT); ti.setSingleLine(true);
+        ti.setPadding(dp(11), dp(9), dp(11), dp(9)); ti.setBackground(editBg());
+        if (editing != null) ti.setText(editing.title);
+        b.addView(ti, new LinearLayout.LayoutParams(MATCH, WRAP));
+        b.addView(sub("\u5206\u7c7b", 11), lp(0, 10));
+        String[] cats = new String[CommunityStore.CATS.length - 1];
+        for (int i = 1; i < CommunityStore.CATS.length; i++) cats[i - 1] = CommunityStore.CATS[i];
+        final android.widget.Spinner spn = new android.widget.Spinner(this);
+        android.widget.ArrayAdapter<String> ad = new android.widget.ArrayAdapter<String>(this,
+                android.R.layout.simple_spinner_item, cats);
+        ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spn.setAdapter(ad);
+        if (editing != null) {
+            for (int i = 0; i < cats.length; i++) if (cats[i].equals(editing.cat)) spn.setSelection(i);
+        }
+        b.addView(spn, new LinearLayout.LayoutParams(MATCH, WRAP));
+        b.addView(sub("\u6b63\u6587", 11), lp(0, 10));
+        final EditText bo = new EditText(this);
+        bo.setHint("\u5199\u70b9\u4ec0\u4e48\u2026"); bo.setTextSize(13);
+        bo.setTextColor(TEXT); bo.setSingleLine(false); bo.setMinLines(5);
+        bo.setGravity(Gravity.TOP);
+        bo.setPadding(dp(11), dp(9), dp(11), dp(9)); bo.setBackground(editBg());
+        if (editing != null) bo.setText(editing.body);
+        b.addView(bo, new LinearLayout.LayoutParams(MATCH, WRAP));
+        b.addView(sub("\u6635\u79f0", 11), lp(0, 10));
+        final EditText au = new EditText(this);
+        au.setText(sp.getString("communityAuthor", "\u672c\u673a\u673a\u4e3b"));
+        au.setTextSize(13); au.setTextColor(TEXT); au.setSingleLine(true);
+        au.setPadding(dp(11), dp(9), dp(11), dp(9)); au.setBackground(editBg());
+        b.addView(au, new LinearLayout.LayoutParams(MATCH, WRAP));
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(b, new FrameLayout.LayoutParams(MATCH, WRAP));
+        new AlertDialog.Builder(MainActivity.this)
+            .setTitle(editing == null ? "\u53d1\u65b0\u5e16\u5b50" : "\u7f16\u8f91\u5e16\u5b50")
+            .setView(sv)
+            .setPositiveButton(editing == null ? "\u53d1\u5e16" : "\u4fdd\u5b58",
+                new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) {
+                    String t = ti.getText().toString().trim();
+                    String x = bo.getText().toString().trim();
+                    String a = au.getText().toString().trim();
+                    String cc = (String) spn.getSelectedItem();
+                    if (t.length() == 0 || x.length() == 0) { toast("\u6807\u9898\u548c\u6b63\u6587\u4e0d\u80fd\u4e3a\u7a7a"); return; }
+                    if (a.length() == 0) a = "\u672c\u673a\u673a\u4e3b";
+                    sp.edit().putString("communityAuthor", a).commit();
+                    if (editing == null) {
+                        CommunityStore.Post p = CommunityStore.create(MainActivity.this, t, x, a, cc);
+                        if (p == null) { toast("\u53d1\u5e16\u5931\u8d25"); return; }
+                        logEx("社区", "I", "发布帖子 · " + t + " · 分类 " + cc);
+                        toast("\u5df2\u53d1\u5e16\uff1a" + t);
+                    } else {
+                        if (!CommunityStore.edit(MainActivity.this, editing.id, t, x, cc)) {
+                            toast("\u4fdd\u5b58\u5931\u8d25"); return;
+                        }
+                        logEx("社区", "I", "编辑帖子 · " + t);
+                        toast("\u5df2\u4fdd\u5b58");
+                    }
+                    communityTab = 0; renderTools();
+                }
+            }).setNegativeButton("\u53d6\u6d88", null).show();
+    }
+
+    private void renderMine(LinearLayout box) {
+        int[] s = CommunityStore.stats(MainActivity.this);
+        box.addView(statStrip(new int[]{CommunityStore.myCount(MainActivity.this), s[1], s[4], s[3]}), lp(0, 12));
+        TextView h = title("\u6211\u53d1\u5e03\u7684", 14, true); h.setTextColor(ACCENT);
+        box.addView(h, lp(0, 18));
+        java.util.List<CommunityStore.Post> mine = CommunityStore.query(MainActivity.this, "\u5168\u90e8", "", 0, true);
+        if (mine.isEmpty()) {
+            LinearLayout e = card(null);
+            TextView t = sub("\u8fd8\u6ca1\u6709\u53d1\u8fc7\u5e16\u5b50\uff0c\u53bb\u5e7f\u573a\u53d1\u7b2c\u4e00\u7bc7\u5427\u3002", 11);
+            t.setGravity(Gravity.CENTER); e.addView(t, lp(0, 4));
+            box.addView(e, lp(0, 8));
+        } else {
+            for (int i = 0; i < mine.size() && i < 20; i++) box.addView(postCard(mine.get(i)), lp(0, 8));
+        }
+        LinearLayout mg = card(null);
+        mg.addView(title("\u6570\u636e\u7ba1\u7406", 13, true), lp(0, 0));
+        mg.addView(hair(8));
+        LinearLayout r1 = row(null);
+        r1.addView(btn("\u5bfc\u51fa\u6570\u636e", false, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                copy(CommunityStore.exportJson(MainActivity.this));
+                toast("\u793e\u533a JSON \u5df2\u590d\u5236\u5230\u526a\u8d34\u677f");
+                logEx("社区", "I", "导出社区数据");
+            }
+        }), lpw());
+        r1.addView(btn("\u5bfc\u5165\u6570\u636e", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { showImportDialog(); }
+        }), lpw());
+        mg.addView(r1, new LinearLayout.LayoutParams(MATCH, WRAP));
+        LinearLayout r2 = row(null);
+        r2.addView(btn("\u6253\u5f00\u793e\u533a\u7f51\u9875", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { openUrl("http://127.0.0.1:" + webPort + "/community"); }
+        }), lpw());
+        r2.addView(btn("\u6e05\u7a7a\u6211\u7684", false, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                new AlertDialog.Builder(MainActivity.this).setTitle("\u6e05\u7a7a\u6211\u7684\u5e16\u5b50")
+                    .setMessage("\u5c06\u5220\u9664\u672c\u673a\u53d1\u5e03\u7684\u5e16\u5b50\uff08\u5b98\u65b9\u9884\u7f6e\u5e16\u4fdd\u7559\uff09\uff0c\u4e0d\u53ef\u6062\u590d\u3002")
+                    .setPositiveButton("\u6e05\u7a7a", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface d, int w) {
+                            int n = CommunityStore.clearMine(MainActivity.this);
+                            toast("\u5df2\u6e05\u7a7a " + n + " \u7bc7"); logEx("社区", "I", "清空我的帖子 · " + n);
+                            renderTools();
+                        }
+                    }).setNegativeButton("\u53d6\u6d88", null).show();
+            }
+        }), lpw());
+        mg.addView(r2, new LinearLayout.LayoutParams(MATCH, WRAP));
+        box.addView(mg, lp(0, 10));
+
+        LinearLayout cg = card(null);
+        cg.addView(title("\u8bbf\u5ba2\u7559\u8a00", 13, true), lp(0, 0));
+        cg.addView(hair(8));
+        boolean on = CommunityStore.guestWrite(MainActivity.this);
+        cg.addView(kv("\u5f53\u524d\u72b6\u6001", on ? "\u5df2\u5f00\u542f \u00b7 \u8bbf\u5ba2\u53ef\u53d1\u5e16/\u56de\u590d" : "\u5df2\u5173\u95ed \u00b7 \u4ec5\u6d4f\u89c8"), lp(0, 4));
+        LinearLayout r3 = row(null);
+        r3.addView(btn(on ? "\u5173\u95ed\u8bbf\u5ba2\u7559\u8a00" : "\u5141\u8bb8\u8bbf\u5ba2\u7559\u8a00", true,
+            new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                boolean x = !CommunityStore.guestWrite(MainActivity.this);
+                CommunityStore.setGuestWrite(MainActivity.this, x);
+                logEx("社区", "I", "访客留言开关 = " + x);
+                toast(x ? "\u5df2\u5f00\u542f\uff1a\u522b\u4eba\u7ecf\u516c\u7f51\u53ef\u53d1\u5e16\u4e0e\u56de\u590d" : "\u5df2\u5173\u95ed\uff1a\u7f51\u7ad9\u4ec5\u53ef\u6d4f\u89c8");
+                renderTools();
+            }
+        }), lpw());
+        r3.addView(btn("\u6e05\u7a7a\u8bbf\u5ba2\u7559\u8a00", false, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                new AlertDialog.Builder(MainActivity.this).setTitle("\u6e05\u7a7a\u8bbf\u5ba2\u7559\u8a00")
+                    .setMessage("\u53ea\u5220\u9664\u8bbf\u5ba2\u53d1\u7684\u5e16\u5b50\u4e0e\u56de\u590d\uff0c\u4f60\u548c\u5b98\u65b9\u7684\u5185\u5bb9\u4fdd\u7559\u3002")
+                    .setPositiveButton("\u6e05\u7a7a", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface d, int w) {
+                            int n = CommunityStore.clearGuest(MainActivity.this);
+                            toast("\u5df2\u6e05\u7a7a " + n + " \u6761"); logEx("社区", "I", "清空访客留言 · " + n);
+                            renderTools();
+                        }
+                    }).setNegativeButton("\u53d6\u6d88", null).show();
+            }
+        }), lpw());
+        cg.addView(r3, new LinearLayout.LayoutParams(MATCH, WRAP));
+        TextView d = sub("\u5f00\u542f\u540e\uff0c\u522b\u4eba\u901a\u8fc7\u516c\u7f51\u57df\u540d\u8bbf\u95ee /community \u53ef\u53d1\u5e16\u4e0e\u56de\u590d\uff0c\u5185\u5bb9\u5199\u5165\u672c\u673a\u3002"
+                + "\u5df2\u505a\uff1a\u9ed8\u8ba4\u3001\u957f\u5ea6\u9650\u5236\u3001HTML \u8f6c\u4e49\u30018 \u79d2\u51b7\u5374\u3001\u6761\u6570\u4e0a\u9650\uff1b"
+                + "\u5176\u4ed6\u5199\u65b9\u6cd5\u4ecd\u4e3a 405\uff0c\u6587\u4ef6\u4e0b\u8f7d\u7ad9\u4f9d\u65e7\u53ea\u8bfb\u3002", 10);
+        d.setSingleLine(false); cg.addView(d, lp(0, 8));
+        box.addView(cg, lp(0, 10));
+    }
+
+    private void showImportDialog() {
+        final EditText e = new EditText(this);
+        e.setHint("\u7c98\u8d34\u4e4b\u524d\u5bfc\u51fa\u7684\u793e\u533a JSON");
+        e.setTextSize(12); e.setTextColor(TEXT); e.setSingleLine(false); e.setMinLines(5);
+        e.setGravity(Gravity.TOP);
+        e.setPadding(dp(11), dp(9), dp(11), dp(9)); e.setBackground(editBg());
+        new AlertDialog.Builder(MainActivity.this).setTitle("\u5bfc\u5165\u793e\u533a\u6570\u636e").setView(e)
+            .setPositiveButton("\u5408\u5e76\u5bfc\u5165", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) {
+                    int n = CommunityStore.importJson(MainActivity.this, e.getText().toString());
+                    if (n < 0) toast("JSON \u683c\u5f0f\u4e0d\u5bf9");
+                    else { toast("\u5df2\u5bfc\u5165 " + n + " \u7bc7"); logEx("社区", "I", "导入帖子 · " + n); renderTools(); }
+                }
+            }).setNegativeButton("\u53d6\u6d88", null).show();
+    }
+
+    private void renderDiscover(LinearLayout box) {
         box.addView(communityHero(), lp(0, 12));
         box.addView(communityQuick(), lp(0, 14));
         final int pink = 0xFFB8657C, blue = 0xFF5B8DEF,
@@ -2429,6 +2913,18 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) {}
         final boolean run = net.lyu323.chmlfrp.BuiltinWeb.isRunning();
         toolsBoxV.addView(webOverview(), lp(0, 12));
+        LinearLayout cent = row(null);
+        cent.addView(btn("打开社区网页 /community", false, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                openUrl("http://127.0.0.1:" + webPort + "/community");
+            }
+        }), lpw());
+        cent.addView(btn("社区发帖", true, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                toolsTab = 1; communityTab = 0; renderTools(); showPostEditor(null);
+            }
+        }), lpw());
+        toolsBoxV.addView(cent, new LinearLayout.LayoutParams(MATCH, WRAP));
 
         TextView h1 = title("内置网站", 14, true); h1.setTextColor(ACCENT);
         toolsBoxV.addView(h1, lp(0, 16));
@@ -2539,32 +3035,21 @@ public class MainActivity extends Activity {
                 + (net.lyu323.chmlfrp.BuiltinWeb.hasCustom(MainActivity.this) ? "（自定义 HTML 优先）" : ""), 12, false), lp(0, 0));
         ct.addView(hair(10));
         String[] tns = net.lyu323.chmlfrp.BuiltinWeb.templateNames();
-        LinearLayout tr1 = row(null);
-        for (int q = 0; q < 2; q++) {
-            final int ti = q;
-            tr1.addView(btn(tns[q], net.lyu323.chmlfrp.BuiltinWeb.template(MainActivity.this) == q, new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    net.lyu323.chmlfrp.BuiltinWeb.setTemplate(MainActivity.this, ti);
-                    logEx("网站", "I", "切换模板 · " + tns[ti]);
-                    toast("已切换：" + tns[ti]);
-                    renderTools();
-                }
-            }), lpw());
+        for (int q = 0; q < tns.length; q += 2) {
+            LinearLayout tr = row(null);
+            for (int k = q; k < Math.min(q + 2, tns.length); k++) {
+                final int ti = k;
+                tr.addView(btn(tns[ti], net.lyu323.chmlfrp.BuiltinWeb.template(MainActivity.this) == ti, new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        net.lyu323.chmlfrp.BuiltinWeb.setTemplate(MainActivity.this, ti);
+                        logEx("网站", "I", "切换模板 · " + tns[ti]);
+                        toast("已切换：" + tns[ti]);
+                        renderTools();
+                    }
+                }), lpw());
+            }
+            ct.addView(tr, new LinearLayout.LayoutParams(MATCH, WRAP));
         }
-        ct.addView(tr1, new LinearLayout.LayoutParams(MATCH, WRAP));
-        LinearLayout tr2 = row(null);
-        for (int q = 2; q < 4; q++) {
-            final int ti = q;
-            tr2.addView(btn(tns[q], net.lyu323.chmlfrp.BuiltinWeb.template(MainActivity.this) == q, new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    net.lyu323.chmlfrp.BuiltinWeb.setTemplate(MainActivity.this, ti);
-                    logEx("网站", "I", "切换模板 · " + tns[ti]);
-                    toast("已切换：" + tns[ti]);
-                    renderTools();
-                }
-            }), lpw());
-        }
-        ct.addView(tr2, new LinearLayout.LayoutParams(MATCH, WRAP));
         ct.addView(sub("切换模板会清除自定义 HTML；模板页仍支持 {{TITLE}} {{PORT}} {{HITS}} "
                 + "{{LAN}} {{BOUND}} 占位符，下载模板另有 {{FILES}}。", 10), lp(0, 10));
         toolsBoxV.addView(ct, lp(0, 10));
@@ -3337,11 +3822,11 @@ public class MainActivity extends Activity {
             setBoxV.addView(kv("锁与恢复", net.lyu323.chmlfrp.BuiltinWeb.lockLine()
                     + "  ·  自动恢复 " + pp.getInt("autoRecover", 0) + " 次"), lp(0, 4));
             String[] lt = truth();
-            setBoxV.addView(kv("链路真相", lt[1].length() > 0 ? lt[1] : "—"), lp(0, 4));
+            setBoxV.addView(kv("链路真相", nz(lt[1], "隧道未运行")), lp(0, 4));
             TextView ld = sub(LinkTruth.diag(this, "chmlfrp", "chmlfrp"), 10);
             ld.setSingleLine(false); setBoxV.addView(ld, lp(0, 3));
-            setBoxV.addView(kv("本地探活", "本机 " + probeLocal()
-                    + "  ·  公网 " + probePublic()), lp(0, 4));
+            setBoxV.addView(kv("本地探活", "本机 " + nz(probeLocal(), "—")
+                    + "  ·  公网 " + nz(probePublic(), "—")), lp(0, 4));
             TextView pm = sub("原始探活：" + probeMsg(), 10);
             pm.setSingleLine(false); setBoxV.addView(pm, lp(0, 3));
         } catch (Throwable ignored) {}

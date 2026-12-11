@@ -49,7 +49,8 @@ public final class BuiltinWeb {
     private static volatile Context APP;
 
     public static final String PING_BODY = "UNIFIED_WEB_OK";
-    public static final int TPL_DEFAULT = 0, TPL_DOWNLOAD = 1, TPL_NOTICE = 2, TPL_CARD = 3;
+    public static final int TPL_DEFAULT = 0, TPL_DOWNLOAD = 1, TPL_NOTICE = 2, TPL_CARD = 3,
+            TPL_COMMUNITY = 4;
 
     /** 前台服务绑定 Context：网站跑在服务进程里，读模板 / 文件 / 写日志都要用。 */
     public static void attach(Context c) { APP = c.getApplicationContext(); }
@@ -70,14 +71,15 @@ public final class BuiltinWeb {
 
     // ------------------------------------------------------------ 模板
     public static String[] templateNames() {
-        return new String[]{"默认信息页", "文件下载站（只读）", "公告 / 通知页", "个人名片页"};
+        return new String[]{"默认信息页", "文件下载站（只读）", "公告 / 通知页",
+                "个人名片页", "社区留言板"};
     }
     public static int template(Context c) {
         int t = wp(c).getInt("webTemplate", TPL_DEFAULT);
-        return t < 0 || t > TPL_CARD ? TPL_DEFAULT : t;
+        return t < 0 || t > TPL_COMMUNITY ? TPL_DEFAULT : t;
     }
     public static void setTemplate(Context c, int t) {
-        if (t < 0 || t > TPL_CARD) t = TPL_DEFAULT;
+        if (t < 0 || t > TPL_COMMUNITY) t = TPL_DEFAULT;
         wp(c).edit().putInt("webTemplate", t).commit();
         // 切模板即放弃自定义 HTML，避免用户以为没生效
         if (customFile(c).exists()) customFile(c).delete();
@@ -260,22 +262,36 @@ public final class BuiltinWeb {
             BufferedReader r = new BufferedReader(
                     new InputStreamReader(so.getInputStream(), "UTF-8"));
             String line = r.readLine();
-            String method = "GET", path = "/";
+            String method = "GET", path = "/", query = "";
+            int contentLen = 0;
             if (line != null && line.length() > 0) {
                 String[] parts = line.split(" ");
                 if (parts.length > 0) method = parts[0].toUpperCase(Locale.US);
                 if (parts.length > 1) path = parts[1];
             }
             String hh;
-            while ((hh = r.readLine()) != null && hh.length() > 0) {}
+            while ((hh = r.readLine()) != null && hh.length() > 0) {
+                if (hh.toLowerCase(Locale.US).startsWith("content-length:")) {
+                    try { contentLen = Integer.parseInt(hh.substring(15).trim()); }
+                    catch (Throwable ignored) {}
+                }
+            }
+            int q0 = path.indexOf('?');
+            if (q0 >= 0) { query = path.substring(q0 + 1); path = path.substring(0, q0); }
             Context c = APP;
             hits++; lastPath = path;
             lastTime = new SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(new Date());
             String from = so.getInetAddress() == null ? "?" : so.getInetAddress().getHostAddress();
             os = so.getOutputStream();
 
-            // 访客只读：任何写方法一律 405，服务端不暴露上传接口
+            // 访客只读：除「社区留言」受控 POST 外，任何写方法一律 405；
+            // 文件下载站依旧没有任何上传接口。
             if (!"GET".equals(method) && !"HEAD".equals(method)) {
+                if ("POST".equals(method) && ("/community/post".equals(path) || "/community/reply".equals(path))
+                        && c != null && net.lyu323.chmlfrp.CommunityStore.guestWrite(c)) {
+                    handleCommunityPost(c, r, contentLen, path, query, os, from);
+                    return;
+                }
                 byte[] e = "405 Method Not Allowed · 本站只提供下载".getBytes("UTF-8");
                 os.write(("HTTP/1.1 405 Method Not Allowed\r\nAllow: GET, HEAD\r\n"
                         + "Content-Type: text/plain; charset=utf-8\r\nContent-Length: "
@@ -285,9 +301,6 @@ public final class BuiltinWeb {
                 appendLog(c, "拒绝写方法 " + method + " " + path + " · 来自 " + from);
                 return;
             }
-            int q = path.indexOf('?');
-            if (q >= 0) path = path.substring(0, q);
-
             if ("/__launcher_ping".equals(path)) {
                 byte[] data = PING_BODY.getBytes("UTF-8");
                 os.write(("HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\n"
@@ -303,6 +316,8 @@ public final class BuiltinWeb {
                         + ",\"template\":" + (c == null ? 0 : template(c))
                         + ",\"templateName\":\"" + (c == null ? "" : escJson(templateLabel(c))) + "\""
                         + ",\"files\":" + (c == null ? 0 : files(c).length)
+                        + ",\"community\":" + (c == null ? 0 : net.lyu323.chmlfrp.CommunityStore.stats(c)[0])
+                        + ",\"guestWrite\":" + (c != null && net.lyu323.chmlfrp.CommunityStore.guestWrite(c))
                         + ",\"readonly\":true,\"foreground\":true}";
                 byte[] data = body.getBytes("UTF-8");
                 os.write(("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\n"
@@ -310,6 +325,24 @@ public final class BuiltinWeb {
                         + "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n").getBytes("UTF-8"));
                 if ("GET".equals(method)) os.write(data);
                 os.flush(); return;
+            }
+            if ("/community".equals(path)) {
+                String pid = "";
+                try {
+                    for (String kv : query.split("&")) {
+                        int eq = kv.indexOf('=');
+                        if (eq > 0 && "id".equals(kv.substring(0, eq)))
+                            pid = URLDecoder.decode(kv.substring(eq + 1), "UTF-8");
+                    }
+                } catch (Throwable ignored) {}
+                byte[] data = net.lyu323.chmlfrp.CommunityStore.webPage(c, pid).getBytes("UTF-8");
+                os.write(("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"
+                        + "Content-Length: " + data.length
+                        + "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n").getBytes("UTF-8"));
+                if ("GET".equals(method)) os.write(data);
+                os.flush();
+                appendLog(c, "社区页 " + (pid.length() > 0 ? "详情 " + pid : "广场") + " · 来自 " + from);
+                return;
             }
             if (path.startsWith("/file/")) {
                 serveFile(c, os, path.substring(6), "GET".equals(method));
@@ -333,6 +366,56 @@ public final class BuiltinWeb {
             if (os != null) try { os.flush(); } catch (Throwable ignored) {}
             try { so.close(); } catch (Throwable ignored) {}
         }
+    }
+
+    /** 第二十二步：受控访客留言。只有开关开启 + 指定路径 + POST 才走到这里。 */
+    private static void handleCommunityPost(Context c, BufferedReader r, int len,
+                                            String path, String query,
+                                            OutputStream os, String from) {
+        String title = "", body = "", author = "", cat = "", pid = "";
+        try {
+            if (len > 0 && len <= 16384) {
+                char[] buf = new char[len];
+                int got = 0;
+                while (got < len) {
+                    int n = r.read(buf, got, len - got);
+                    if (n <= 0) break;
+                    got += n;
+                }
+                String raw = new String(buf, 0, got);
+                for (String kv : raw.split("&")) {
+                    int eq = kv.indexOf('=');
+                    if (eq <= 0) continue;
+                    String k = URLDecoder.decode(kv.substring(0, eq), "UTF-8");
+                    String v = URLDecoder.decode(kv.substring(eq + 1), "UTF-8");
+                    if ("title".equals(k)) title = v;
+                    else if ("body".equals(k)) body = v;
+                    else if ("author".equals(k)) author = v;
+                    else if ("cat".equals(k)) cat = v;
+                    else if ("pid".equals(k)) pid = v;
+                }
+            }
+            String err = net.lyu323.chmlfrp.CommunityStore.submitGuest(c, "/community/reply".equals(path) ? "reply" : "post",
+                    title, body, author, cat, pid);
+            String loc = "/community" + ("/community/reply".equals(path) && pid.length() > 0
+                    ? "?id=" + URLEncoder.encode(pid, "UTF-8").replace("+", "%20") : "");
+            if (err.length() == 0) {
+                os.write(("HTTP/1.1 303 See Other\r\nLocation: " + loc
+                        + "\r\nContent-Length: 0\r\nCache-Control: no-store\r\n"
+                        + "Connection: close\r\n\r\n").getBytes("UTF-8"));
+                appendLog(c, "访客留言成功 · " + path + " · 来自 " + from);
+            } else {
+                String h = "<!DOCTYPE html><meta charset=\"utf-8\"><body style=\"font-family:system-ui;padding:24px\">"
+                        + "<h2 style=\"color:#B8657C\">提交未成功</h2><p>" + net.lyu323.chmlfrp.CommunityStore.esc(err)
+                        + "</p><a href=\"" + loc + "\">返回社区</a></body>";
+                byte[] d = h.getBytes("UTF-8");
+                os.write(("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"
+                        + "Content-Length: " + d.length + "\r\nConnection: close\r\n\r\n").getBytes("UTF-8"));
+                os.write(d);
+                appendLog(c, "访客留言被拒 · " + err + " · 来自 " + from);
+            }
+            os.flush();
+        } catch (Throwable ignored) {}
     }
 
     private static void serveFile(Context c, OutputStream os, String enc, boolean withBody) {
@@ -459,6 +542,15 @@ public final class BuiltinWeb {
                 + "<div class=\"row\"><span class=\"k\">累计访问</span><span class=\"v\">{{HITS}}</span></div>"
                 + "<div class=\"foot\">Powered by 启动器内置网站</div></div>");
         }
+        if (t == TPL_COMMUNITY) {
+            return shell(baseCss() + net.lyu323.chmlfrp.CommunityStore.css(),
+                "<div class=\"card\"><h1>{{TITLE}} · 社区</h1>"
+                + "<p><span class=\"tag\">社区留言板</span> 帖子由机主与访客共同书写，内容只保存在本机。</p>"
+                + "<p><a href=\"/community\">进入完整社区（发帖 / 回复）</a></p>"
+                + "{{POSTS}}"
+                + "<div class=\"row\"><span class=\"k\">访问次数</span><span class=\"v\">{{HITS}}</span></div>"
+                + "<div class=\"foot\">Powered by 启动器内置社区 · {{PORT}}</div></div>");
+        }
         if (t == TPL_CARD) {
             return shell(baseCss(),
                 "<div class=\"card\" style=\"text-align:center\"><h1>{{TITLE}}</h1>"
@@ -494,7 +586,9 @@ public final class BuiltinWeb {
                 .replace("{{TIME}}", lastTime)
                 .replace("{{LAN}}", escHtml(lan.length() > 0 ? "http://" + lan + ":" + port : "未连接局域网"))
                 .replace("{{BOUND}}", escHtml(bound))
-                .replace("{{FILES}}", x == null ? "" : fileRows(x));
+                .replace("{{FILES}}", x == null ? "" : fileRows(x))
+                .replace("{{POSTS}}", x == null ? "" : net.lyu323.chmlfrp.CommunityStore.webRows(x))
+                .replace("</body>", (x == null ? "" : net.lyu323.chmlfrp.CommunityStore.linkHtml(x)) + "</body>");
     }
     private static String lanLine(Context c) {
         String ip = lanIp();
