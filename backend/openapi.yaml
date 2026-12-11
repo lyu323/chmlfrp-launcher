@@ -1,0 +1,143 @@
+openapi: 3.0.3
+info:
+  title: 启动器社区 API
+  version: "1.0.0"
+  description: |
+    以 GitHub Issues 为存储的社区后端，部署在 Cloudflare Workers。
+    Issue = 帖子，Issue Comment = 回复，Reaction(+1) = 点赞，Label = 分类。
+    GitHub token 只保存在 Worker 环境变量，不下发到客户端。
+servers:
+  - url: https://your-worker.your-subdomain.workers.dev
+    description: 自行部署的 Worker
+  - url: https://api.github.com
+    description: GitHub Issues 直连模式（写操作需自备 PAT，仅建议调试）
+security:
+  - CommunityKey: []
+components:
+  securitySchemes:
+    CommunityKey:
+      type: apiKey
+      in: header
+      name: X-Community-Key
+      description: 可选。Worker 配置 COMMUNITY_KEY 后写入接口必须携带；留空则开放写入。
+  schemas:
+    Post:
+      type: object
+      properties:
+        id: { type: string, example: "gh_42" }
+        number: { type: integer, example: 42 }
+        title: { type: string, maxLength: 80 }
+        body: { type: string, maxLength: 4000 }
+        author: { type: string, maxLength: 24 }
+        cat: { type: string, enum: [教程, 问答, 反馈, 闲聊, 公告] }
+        at: { type: integer, format: int64, description: 创建时间毫秒 }
+        up: { type: integer, format: int64, description: 更新时间毫秒 }
+        likes: { type: integer }
+        views: { type: integer }
+        pinned: { type: boolean }
+        official: { type: boolean }
+        remote: { type: boolean }
+        url: { type: string, format: uri }
+        replies:
+          type: array
+          items: { $ref: '#/components/schemas/Reply' }
+    Reply:
+      type: object
+      properties:
+        id: { type: string }
+        body: { type: string }
+        author: { type: string }
+        at: { type: integer, format: int64 }
+        guest: { type: boolean }
+    NewPost:
+      type: object
+      required: [title, body]
+      properties:
+        title: { type: string, maxLength: 80 }
+        body: { type: string, maxLength: 4000 }
+        author: { type: string, maxLength: 24, default: 访客 }
+        cat: { type: string, enum: [教程, 问答, 反馈, 闲聊, 公告], default: 闲聊 }
+    NewReply:
+      type: object
+      required: [body]
+      properties:
+        body: { type: string, maxLength: 1500 }
+        author: { type: string, maxLength: 24, default: 访客 }
+    Result:
+      type: object
+      properties:
+        ok: { type: boolean }
+        error: { type: string }
+paths:
+  /api/health:
+    get:
+      summary: 健康检查 / 查看后端模式
+      security: []
+      responses:
+        "200": { description: ok / mode / repo / writes }
+  /api/config:
+    get:
+      summary: 分类与字数上限
+      security: []
+      responses:
+        "200": { description: categories / limits / repo }
+  /api/posts:
+    get:
+      summary: 帖子列表
+      security: []
+      parameters:
+        - { in: query, name: cat, schema: { type: string } }
+        - { in: query, name: q, schema: { type: string } }
+        - { in: query, name: sort, schema: { type: string, enum: [new, hot, replies] } }
+      responses:
+        "200":
+          description: 帖子数组
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  count: { type: integer }
+                  posts:
+                    type: array
+                    items: { $ref: '#/components/schemas/Post' }
+    post:
+      summary: 发布帖子（创建 GitHub Issue）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewPost' }
+      responses:
+        "201": { description: 已创建，返回 post 与 number }
+        "400": { description: 标题或正文为空 }
+        "401": { description: 共享密钥不正确 }
+        "429": { description: 触发限流 }
+  /api/posts/{id}:
+    get:
+      summary: 帖子详情（含回复）
+      security: []
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: post 对象 }
+  /api/posts/{id}/replies:
+    post:
+      summary: 发表回复（创建 Issue Comment）
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewReply' }
+      responses:
+        "201": { description: 已回复 }
+  /api/posts/{id}/like:
+    post:
+      summary: 点赞（创建 +1 Reaction）
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: ok / liked }

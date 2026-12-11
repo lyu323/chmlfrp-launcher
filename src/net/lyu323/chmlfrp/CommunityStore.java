@@ -48,6 +48,8 @@ public final class CommunityStore {
         public long at, up;
         public int likes, views;
         public boolean pinned, official, mine, guest, liked;
+        public boolean remote, pending;
+        public String remoteId = "";
         public final List<Reply> replies = new ArrayList<Reply>();
     }
 
@@ -143,6 +145,9 @@ public final class CommunityStore {
         p.pinned = o.optBoolean("pinned", false); p.official = o.optBoolean("official", false);
         p.mine = o.optBoolean("mine", false); p.guest = o.optBoolean("guest", false);
         p.liked = o.optBoolean("liked", false);
+        p.remote = o.optBoolean("remote", false);
+        p.pending = o.optBoolean("pending", false);
+        p.remoteId = o.optString("remoteId", "");
         JSONArray rs = o.optJSONArray("replies");
         if (rs != null) for (int i = 0; i < rs.length(); i++) {
             JSONObject r = rs.optJSONObject(i);
@@ -169,7 +174,9 @@ public final class CommunityStore {
             o.put("id", p.id).put("title", p.title).put("body", p.body).put("author", p.author)
              .put("cat", p.cat).put("at", p.at).put("up", p.up).put("likes", p.likes)
              .put("views", p.views).put("pinned", p.pinned).put("official", p.official)
-             .put("mine", p.mine).put("guest", p.guest).put("liked", p.liked).put("replies", rs);
+             .put("mine", p.mine).put("guest", p.guest).put("liked", p.liked)
+             .put("remote", p.remote).put("pending", p.pending)
+             .put("remoteId", p.remoteId).put("replies", rs);
         } catch (Throwable ignored) {}
         return o;
     }
@@ -306,6 +313,61 @@ public final class CommunityStore {
         Post p = parse(a.optJSONObject(i)); p.views++;
         try { a.put(i, toJson(p)); writeArr(c, a); } catch (Throwable ignored) {}
     }
+    // ---------------------------------------------------------------- 云端同步
+    /** 合并远端帖子：同 id 更新（保留本机点赞态），新 id 追加；绝不覆盖本机 mine 帖。 */
+    public static synchronized int mergeRemote(Context c, List<Post> incoming) {
+        if (incoming == null || incoming.isEmpty()) return 0;
+        JSONArray a = arr(c);
+        int changed = 0;
+        for (int k = 0; k < incoming.size(); k++) {
+            Post in = incoming.get(k);
+            if (in == null || in.id.length() == 0) continue;
+            int i = indexOf(a, in.id);
+            if (i >= 0) {
+                Post old = parse(a.optJSONObject(i));
+                if (old.mine) continue;                 // 本机帖不覆盖
+                in.liked = old.liked;                    // 保留本机点赞态
+                in.pending = false;
+                if (in.replies.isEmpty() && !old.replies.isEmpty()) in.replies.addAll(old.replies);
+                try { a.put(i, toJson(in)); changed++; } catch (Throwable ignored) {}
+            } else {
+                in.liked = false; in.pending = false;
+                a.put(toJson(in)); changed++;
+            }
+        }
+        writeArr(c, a);
+        return changed;
+    }
+    public static synchronized void markPending(Context c, String id) {
+        JSONArray a = arr(c); int i = indexOf(a, id);
+        if (i < 0) return;
+        Post p = parse(a.optJSONObject(i)); p.pending = true;
+        try { a.put(i, toJson(p)); writeArr(c, a); } catch (Throwable ignored) {}
+    }
+    public static synchronized void markSynced(Context c, String id, String remoteId) {
+        JSONArray a = arr(c); int i = indexOf(a, id);
+        if (i < 0) return;
+        Post p = parse(a.optJSONObject(i));
+        p.pending = false; p.remote = true; p.remoteId = remoteId == null ? "" : remoteId;
+        try { a.put(i, toJson(p)); writeArr(c, a); } catch (Throwable ignored) {}
+    }
+    public static synchronized List<Post> pendingPosts(Context c) {
+        List<Post> out = new ArrayList<Post>();
+        for (Post p : all(c)) if (p.pending) out.add(p);
+        return out;
+    }
+    public static synchronized int pendingCount(Context c) { return pendingPosts(c).size(); }
+    public static synchronized int remoteCount(Context c) {
+        int n = 0; for (Post p : all(c)) if (p.remote) n++; return n;
+    }
+    /** 云端帖的 GitHub Issue number，供回复 / 点赞接口用。 */
+    public static synchronized String remoteNumber(Context c, String id) {
+        Post p = get(c, id);
+        if (p == null) return "";
+        String n = p.remoteId.length() > 0 ? p.remoteId : id;
+        return n.replaceAll("^gh_", "");
+    }
+
     /** {帖子, 回复, 点赞, 今日新增, 访客留言} */
     public static synchronized int[] stats(Context c) {
         int[] s = {0, 0, 0, 0, 0};
@@ -456,6 +518,8 @@ public final class CommunityStore {
              .append(p.pinned ? "<span class=\"tag\">\u7f6e\u9876</span> " : "")
              .append(p.official ? "<span class=\"tag2\">\u5b98\u65b9</span> " : "")
              .append(p.guest ? "<span class=\"tag3\">\u8bbf\u5ba2</span> " : "")
+             .append(p.remote ? "<span class=\"tag2\">\u4e91\u7aef</span> " : "")
+             .append(p.pending ? "<span class=\"tag\">\u5f85\u540c\u6b65</span> " : "")
              .append("<a href=\"/community?id=").append(esc(p.id)).append("\">")
              .append(esc(p.title)).append("</a></div>")
              .append("<div class=\"pb\">").append(br(shortText(p.body, 120))).append("</div>")

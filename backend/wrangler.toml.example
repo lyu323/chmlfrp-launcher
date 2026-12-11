@@ -1,0 +1,14 @@
+# 复制为 wrangler.toml 后用 `npx wrangler deploy`
+# 变量请在 Cloudflare Dashboard 里设为 Secret（不要提交真实 token）
+name = "launcher-community"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+# [vars]
+# GITHUB_REPO = "lyu323/chmlfrp-launcher"
+# COMMUNITY_KEY = ""        # 可选：设置后写接口要求 X-Community-Key
+# MAX_POST_BODY = "4000"
+
+# 敏感值用命令写入：
+#   npx wrangler secret put GITHUB_TOKEN
+#   npx wrangler secret put COMMUNITY_KEY

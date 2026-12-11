@@ -229,12 +229,20 @@ public class MainActivity extends Activity {
             pageHost.addView(pages[i], new FrameLayout.LayoutParams(MATCH, MATCH));
         }
         rootView.addView(pageHost, new FrameLayout.LayoutParams(MATCH, MATCH));
+        // 第二十三步：Dock 后方加一层「透明 → 背景色」渐变护底。
+        // 内容滚到底时自然淡出，Dock 悬浮在干净背景上，不再透出下面的标题文字。
+        View fade = new View(this);
+        GradientDrawable fgd = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x00FDF3F5, 0xE6FDF3F5, 0xFFFDF3F5});
+        fade.setBackground(fgd);
+        FrameLayout.LayoutParams fppp = new FrameLayout.LayoutParams(MATCH, dp(104), Gravity.BOTTOM);
+        pageHost.addView(fade, fppp);
 
         LinearLayout dock = new LinearLayout(this);
         dock.setOrientation(LinearLayout.HORIZONTAL);
         dock.setPadding(dp(6), dp(6), dp(6), dp(6));
         GradientDrawable dg = new GradientDrawable();
-        dg.setColor(0xFFFFFFFF); dg.setCornerRadius(dp(28)); dg.setStroke(1, 0x33FFFFFF);
+        dg.setColor(0xFFFFFFFF); dg.setCornerRadius(dp(28)); dg.setStroke(1, LINE);
         dock.setBackground(dg); dock.setElevation(dp(6));
         for (int i = 0; i < 6; i++) {
             View t = tabItem(TABS[i], i);
@@ -2023,7 +2031,7 @@ public class MainActivity extends Activity {
         seg.setOrientation(LinearLayout.HORIZONTAL);
         seg.setPadding(dp(5), dp(5), dp(5), dp(5));
         GradientDrawable sg = new GradientDrawable();
-        sg.setColor(0xF8FFFFFF); sg.setCornerRadius(dp(23)); sg.setStroke(1, LINE);
+        sg.setColor(0xFFFFFFFF); sg.setCornerRadius(dp(23)); sg.setStroke(1, LINE);
         seg.setBackground(sg); seg.setElevation(dp(4));
         final String[] labels = {"内置网站", "社区功能", "未知"};
         final String[] icons = {"\u25c9", "\u2726", "\u25cc"};
@@ -2063,7 +2071,7 @@ public class MainActivity extends Activity {
         rf.setGravity(Gravity.CENTER);
         GradientDrawable rg = new GradientDrawable();
         rg.setShape(GradientDrawable.OVAL);
-        rg.setColor(0xF8FFFFFF); rg.setStroke(1, LINE);
+        rg.setColor(0xFFFFFFFF); rg.setStroke(1, LINE);
         rf.setBackground(rg); rf.setElevation(dp(3));
         rf.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { doRefresh(); }
@@ -2378,6 +2386,33 @@ public class MainActivity extends Activity {
         int[] s = CommunityStore.stats(MainActivity.this);
         box.addView(statStrip(s), lp(0, 12));
 
+        LinearLayout cloud = card(null);
+        cloud.setPadding(dp(12), dp(11), dp(12), dp(11));
+        cloud.addView(title("☁  云端社区", 12, true), lp(0, 0));
+        TextView cst = sub(CommunityApi.status(MainActivity.this) + "\n远端 "
+                + CommunityStore.remoteCount(MainActivity.this) + " 篇 · 待同步 "
+                + CommunityStore.pendingCount(MainActivity.this) + " 篇", 10);
+        cst.setSingleLine(false); cloud.addView(cst, lp(0, 5));
+        LinearLayout cr0 = row(null);
+        cr0.addView(btn("立即同步", true, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                toast("正在同步…");
+                CommunityApi.sync(MainActivity.this, new CommunityApi.Callback() {
+                    @Override public void done(final boolean good, final String m,
+                                              final int cnt, final int pend) {
+                        runOnUiThread(new Runnable() {
+                            @Override public void run() { toast(m); renderTools(); }
+                        });
+                    }
+                });
+            }
+        }), lpw());
+        cr0.addView(btn("后端设置", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { showPage(5, true); }
+        }), lpw());
+        cloud.addView(cr0, new LinearLayout.LayoutParams(MATCH, WRAP));
+        box.addView(cloud, lp(0, 10));
+
         LinearLayout main = card(null);
         main.setPadding(dp(12), dp(12), dp(12), dp(12));
         LinearLayout sr = row(null); sr.setGravity(Gravity.CENTER_VERTICAL);
@@ -2449,6 +2484,8 @@ public class MainActivity extends Activity {
         if (p.pinned) top.addView(chip("\u7f6e\u9876", 0xFFB8657C, true), new LinearLayout.LayoutParams(WRAP, WRAP));
         if (p.official) top.addView(chip("\u5b98\u65b9", 0xFF5B8DEF, true), new LinearLayout.LayoutParams(WRAP, WRAP));
         if (p.guest) top.addView(chip("\u8bbf\u5ba2", 0xFF3E9B6C, true), new LinearLayout.LayoutParams(WRAP, WRAP));
+        if (p.remote) top.addView(chip("\u4e91\u7aef", 0xFF5B8DEF, true), new LinearLayout.LayoutParams(WRAP, WRAP));
+        if (p.pending) top.addView(chip("\u5f85\u540c\u6b65", 0xFFD98B3A, true), new LinearLayout.LayoutParams(WRAP, WRAP));
         TextView t = title(p.title, 14, true);
         t.setSingleLine(false);
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, WRAP, 1);
@@ -2527,7 +2564,18 @@ public class MainActivity extends Activity {
                 String x = reply.getText().toString().trim();
                 if (x.length() == 0) { toast("\u56de\u590d\u4e0d\u80fd\u4e3a\u7a7a"); return; }
                 CommunityStore.reply(MainActivity.this, id, x,
-                        sp.getString("communityAuthor", "\u672c\u673a\u673a\u4e3b"), false);
+                        sp.getString("communityAuthor", "本机机主"), false);
+                if (p.remote && CommunityApi.enabled(MainActivity.this)) {
+                    CommunityApi.reply(MainActivity.this, CommunityStore.remoteNumber(MainActivity.this, id), x,
+                            sp.getString("communityAuthor", "本机机主"), new CommunityApi.Callback() {
+                    @Override public void done(final boolean good, final String m,
+                                              final int cnt, final int pend) {
+                        runOnUiThread(new Runnable() {
+                            @Override public void run() { toast(m); renderTools(); }
+                        });
+                    }
+                });
+                }
                 logEx("社区", "I", "回复帖子 · " + p.title);
                 toast("\u5df2\u56de\u590d"); renderTools();
                 if (dlgHolder[0] != null) dlgHolder[0].dismiss();
@@ -2537,7 +2585,18 @@ public class MainActivity extends Activity {
         acts.addView(btn(p.liked ? "\u5df2\u8d5e \u2665" : "\u70b9\u8d5e \u2665", false,
             new View.OnClickListener() {
             @Override public void onClick(View v) {
-                CommunityStore.like(MainActivity.this, id); renderTools();
+                CommunityStore.like(MainActivity.this, id);
+                if (p.remote && CommunityApi.enabled(MainActivity.this)) {
+                    CommunityApi.like(MainActivity.this, CommunityStore.remoteNumber(MainActivity.this, id), new CommunityApi.Callback() {
+                    @Override public void done(final boolean good, final String m,
+                                              final int cnt, final int pend) {
+                        runOnUiThread(new Runnable() {
+                            @Override public void run() { toast(m); renderTools(); }
+                        });
+                    }
+                });
+                }
+                renderTools();
                 if (dlgHolder[0] != null) dlgHolder[0].dismiss();
                 showPostDialog(id);
             }
@@ -2576,11 +2635,16 @@ public class MainActivity extends Activity {
             }), lpw());
             body.addView(own, new LinearLayout.LayoutParams(MATCH, WRAP));
         }
-        android.widget.ScrollView sv = new android.widget.ScrollView(this);
-        sv.addView(body, new FrameLayout.LayoutParams(MATCH, WRAP));
+        View[] ft = new View[] { btn("\u5173\u95ed", true, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (dlgHolder[0] != null) dlgHolder[0].dismiss();
+            }
+        }) };
         try {
-            dlgHolder[0] = new AlertDialog.Builder(MainActivity.this).setTitle("\u5e16\u5b50\u8be6\u60c5")
-                .setView(sv).setPositiveButton("\u5173\u95ed", null).show();
+            dlgHolder[0] = cardDialog("\u5e16\u5b50\u8be6\u60c5",
+                    "\u3010" + p.cat + "\u3011 " + p.author + " \u00b7 "
+                            + CommunityStore.ago(p.at) + " \u00b7 \u8d5e " + p.likes,
+                    body, ft);
         } catch (Throwable t) { toast("\u65e0\u6cd5\u6253\u5f00\u5e16\u5b50"); }
     }
 
@@ -2640,7 +2704,17 @@ public class MainActivity extends Activity {
                         CommunityStore.Post p = CommunityStore.create(MainActivity.this, t, x, a, cc);
                         if (p == null) { toast("\u53d1\u5e16\u5931\u8d25"); return; }
                         logEx("社区", "I", "发布帖子 · " + t + " · 分类 " + cc);
-                        toast("\u5df2\u53d1\u5e16\uff1a" + t);
+                        toast("已发帖：" + t);
+                        if (CommunityApi.enabled(MainActivity.this)) {
+                            CommunityApi.pushPost(MainActivity.this, p, new CommunityApi.Callback() {
+                    @Override public void done(final boolean good, final String m,
+                                              final int cnt, final int pend) {
+                        runOnUiThread(new Runnable() {
+                            @Override public void run() { toast(m); renderTools(); }
+                        });
+                    }
+                });
+                        }
                     } else {
                         if (!CommunityStore.edit(MainActivity.this, editing.id, t, x, cc)) {
                             toast("\u4fdd\u5b58\u5931\u8d25"); return;
@@ -2700,6 +2774,34 @@ public class MainActivity extends Activity {
             }
         }), lpw());
         mg.addView(r2, new LinearLayout.LayoutParams(MATCH, WRAP));
+        LinearLayout r4 = row(null);
+        r4.addView(btn("重试待同步 (" + CommunityStore.pendingCount(MainActivity.this) + ")", false,
+            new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    CommunityApi.retryPending(MainActivity.this, new CommunityApi.Callback() {
+                    @Override public void done(final boolean good, final String m,
+                                              final int cnt, final int pend) {
+                        runOnUiThread(new Runnable() {
+                            @Override public void run() { toast(m); renderTools(); }
+                        });
+                    }
+                });
+                }
+            }), lpw());
+        r4.addView(btn("云端同步", true, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                toast("正在同步…"); CommunityApi.sync(MainActivity.this, new CommunityApi.Callback() {
+                    @Override public void done(final boolean good, final String m,
+                                              final int cnt, final int pend) {
+                        runOnUiThread(new Runnable() {
+                            @Override public void run() { toast(m); renderTools(); }
+                        });
+                    }
+                });
+            }
+        }), lpw());
+        mg.addView(r4, new LinearLayout.LayoutParams(MATCH, WRAP));
+        mg.addView(sub("云端帖带「云端」徽章；断网发帖会标「待同步」，网络恢复后在这里重试。", 10), lp(0, 8));
         box.addView(mg, lp(0, 10));
 
         LinearLayout cg = card(null);
@@ -2843,6 +2945,33 @@ public class MainActivity extends Activity {
                 } })
         };
         communityGroup(box, "关于", "4 项", g4);
+        LinearLayout apiCard = card(null);
+        apiCard.addView(title("☁  社区后端 / API", 13, true), lp(0, 0));
+        apiCard.addView(hair(8));
+        TextView as = sub(CommunityApi.status(MainActivity.this) + " · 远端 "
+                + CommunityStore.remoteCount(MainActivity.this) + " 篇", 10);
+        as.setSingleLine(false); apiCard.addView(as, lp(0, 4));
+        LinearLayout ar = row(null);
+        ar.addView(btn("API 文档", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { openUrl(CommunityApi.docsUrl(MainActivity.this)); }
+        }), lpw());
+        ar.addView(btn("后端设置", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { showPage(5, true); }
+        }), lpw());
+        ar.addView(btn("立即同步", true, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                toast("正在同步…"); CommunityApi.sync(MainActivity.this, new CommunityApi.Callback() {
+                    @Override public void done(final boolean good, final String m,
+                                              final int cnt, final int pend) {
+                        runOnUiThread(new Runnable() {
+                            @Override public void run() { toast(m); renderTools(); }
+                        });
+                    }
+                });
+            }
+        }), lpw());
+        apiCard.addView(ar, new LinearLayout.LayoutParams(MATCH, WRAP));
+        box.addView(apiCard, lp(0, 10));
         TextView foot = sub("社区入口均为官方公开地址 · 所有动作只在本机执行，不上传任何凭据。", 10);
         foot.setSingleLine(false); foot.setGravity(Gravity.CENTER);
         box.addView(foot, lp(0, 16));
@@ -2914,12 +3043,12 @@ public class MainActivity extends Activity {
         final boolean run = net.lyu323.chmlfrp.BuiltinWeb.isRunning();
         toolsBoxV.addView(webOverview(), lp(0, 12));
         LinearLayout cent = row(null);
-        cent.addView(btn("打开社区网页 /community", false, new View.OnClickListener() {
+        cent.addView(btn("社区网页", false, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 openUrl("http://127.0.0.1:" + webPort + "/community");
             }
         }), lpw());
-        cent.addView(btn("社区发帖", true, new View.OnClickListener() {
+        cent.addView(btn("去发帖", true, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 toolsTab = 1; communityTab = 0; renderTools(); showPostEditor(null);
             }
@@ -2962,7 +3091,7 @@ public class MainActivity extends Activity {
         br.addView(btn("打开", false, new View.OnClickListener() {
             @Override public void onClick(View v) { openUrl("http://127.0.0.1:" + webPort); }
         }), lpw());
-        br.addView(btn("复制地址", false, new View.OnClickListener() {
+        br.addView(btn("复制", false, new View.OnClickListener() {
             @Override public void onClick(View v) { copy("http://127.0.0.1:" + webPort); toast("已复制"); }
         }), lpw());
         c1.addView(br, new LinearLayout.LayoutParams(MATCH, WRAP));
@@ -3870,6 +3999,142 @@ public class MainActivity extends Activity {
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { openQq(); }
                 }), lp(0, 9));
+
+        // ------------------------------------------------ 第二十三步：社区后端 / API
+        setBoxV.addView(groupHead("社区后端 / API"), lp(0, 20));
+        setBoxV.addView(setSwitchRow("☁", "启用云端社区",
+                CommunityApi.status(MainActivity.this) + " · 远端 " + CommunityStore.remoteCount(MainActivity.this)
+                        + " 篇 · 待同步 " + CommunityStore.pendingCount(MainActivity.this) + " 篇",
+                CommunityApi.enabled(MainActivity.this), new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        boolean x = !CommunityApi.enabled(MainActivity.this);
+                        CommunityApi.setEnabled(MainActivity.this, x);
+                        logEx("社区", "I", "云端社区 = " + x);
+                        renderSettings();
+                        toast(x ? "已启用云端社区" : "已关闭云端社区（本地数据保留）");
+                    }
+                }), lp(0, 10));
+        LinearLayout ac = card(null);
+        ac.addView(sub("当前模式：" + CommunityApi.modeLabel(MainActivity.this)
+                + " · 后端源码与 API 规范在本仓库 backend/ 目录", 10), lp(0, 0));
+        ac.addView(hair(10));
+        LinearLayout mr = row(null);
+        mr.addView(btn("Worker 代理", CommunityApi.MODE_WORKER.equals(CommunityApi.mode(MainActivity.this)),
+            new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    CommunityApi.setMode(MainActivity.this, CommunityApi.MODE_WORKER);
+                    toast("已切到 Worker 代理"); renderSettings();
+                }
+            }), lpw());
+        mr.addView(btn("GitHub 直连", CommunityApi.MODE_GITHUB.equals(CommunityApi.mode(MainActivity.this)),
+            new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    CommunityApi.setMode(MainActivity.this, CommunityApi.MODE_GITHUB);
+                    toast("已切到 GitHub Issues 直连"); renderSettings();
+                }
+            }), lpw());
+        ac.addView(mr, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        final EditText eb = new EditText(MainActivity.this);
+        eb.setHint("Worker Base URL · https://xxx.workers.dev");
+        eb.setText(CommunityApi.base(MainActivity.this)); eb.setTextSize(12); eb.setTextColor(TEXT);
+        eb.setSingleLine(true); eb.setInputType(android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        eb.setPadding(dp(11), dp(8), dp(11), dp(8)); eb.setBackground(editBg());
+        ac.addView(sub("Base URL（Worker 模式必填，必须 https）", 10), lp(0, 10));
+        ac.addView(eb, new LinearLayout.LayoutParams(MATCH, WRAP));
+        final EditText er = new EditText(MainActivity.this);
+        er.setHint("owner/repo"); er.setText(CommunityApi.repo(MainActivity.this));
+        er.setTextSize(12); er.setTextColor(TEXT); er.setSingleLine(true);
+        er.setPadding(dp(11), dp(8), dp(11), dp(8)); er.setBackground(editBg());
+        ac.addView(sub("GitHub 仓库（直连模式 / Worker 的 GITHUB_REPO 对齐）", 10), lp(0, 10));
+        ac.addView(er, new LinearLayout.LayoutParams(MATCH, WRAP));
+        final EditText et = new EditText(MainActivity.this);
+        et.setHint("PAT · 仅直连写操作需要，Worker 模式留空");
+        et.setText(CommunityApi.token(MainActivity.this)); et.setTextSize(12); et.setTextColor(TEXT);
+        et.setSingleLine(true);
+        et.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        et.setPadding(dp(11), dp(8), dp(11), dp(8)); et.setBackground(editBg());
+        ac.addView(sub("GitHub Token（只存本机私有存储，不上传）", 10), lp(0, 10));
+        ac.addView(et, new LinearLayout.LayoutParams(MATCH, WRAP));
+        final EditText ek = new EditText(MainActivity.this);
+        ek.setHint("可选 · 与 Worker 的 COMMUNITY_KEY 一致");
+        ek.setText(CommunityApi.key(MainActivity.this)); ek.setTextSize(12); ek.setTextColor(TEXT);
+        ek.setSingleLine(true);
+        ek.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        ek.setPadding(dp(11), dp(8), dp(11), dp(8)); ek.setBackground(editBg());
+        ac.addView(sub("共享密钥 X-Community-Key（Worker 设置过才填）", 10), lp(0, 10));
+        ac.addView(ek, new LinearLayout.LayoutParams(MATCH, WRAP));
+        LinearLayout saveR = row(null);
+        saveR.addView(btn("保存配置", true, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                CommunityApi.setBase(MainActivity.this, eb.getText().toString());
+                CommunityApi.setRepo(MainActivity.this, er.getText().toString());
+                CommunityApi.setToken(MainActivity.this, et.getText().toString());
+                CommunityApi.setKey(MainActivity.this, ek.getText().toString());
+                String r = CommunityApi.ready(MainActivity.this);
+                toast("配置已保存" + (CommunityApi.enabled(MainActivity.this) && r.length() > 0
+                        ? " · " + r : ""));
+                logEx("社区", "I", "保存 API 配置 · " + CommunityApi.modeLabel(MainActivity.this));
+                renderSettings();
+            }
+        }), lpw());
+        ac.addView(saveR, new LinearLayout.LayoutParams(MATCH, WRAP));
+        LinearLayout act1 = row(null);
+        act1.addView(btn("测试连接", false, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                toast("正在测试…");
+                CommunityApi.test(MainActivity.this, new CommunityApi.Callback() {
+                    @Override public void done(final boolean good, final String m,
+                                              final int c, final int p) {
+                        runOnUiThread(new Runnable() {
+                            @Override public void run() { toast(m); renderSettings(); }
+                        });
+                    }
+                });
+            }
+        }), lpw());
+        act1.addView(btn("立即同步", true, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                toast("正在同步云端帖子…");
+                CommunityApi.sync(MainActivity.this, new CommunityApi.Callback() {
+                    @Override public void done(final boolean good, final String m,
+                                              final int c, final int p) {
+                        runOnUiThread(new Runnable() {
+                            @Override public void run() { toast(m); renderSettings(); }
+                        });
+                    }
+                });
+            }
+        }), lpw());
+        act1.addView(btn("重试待同步", false, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                CommunityApi.retryPending(MainActivity.this, new CommunityApi.Callback() {
+                    @Override public void done(final boolean good, final String m,
+                                              final int c, final int p) {
+                        runOnUiThread(new Runnable() {
+                            @Override public void run() { toast(m); renderSettings(); }
+                        });
+                    }
+                });
+            }
+        }), lpw());
+        ac.addView(act1, new LinearLayout.LayoutParams(MATCH, WRAP));
+        LinearLayout act2 = row(null);
+        act2.addView(btn("API 文档", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { openUrl(CommunityApi.docsUrl(MainActivity.this)); }
+        }), lpw());
+        act2.addView(btn("打开社区", false, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                toolsTab = 1; communityTab = 0; showPage(3, true);
+            }
+        }), lpw());
+        ac.addView(act2, new LinearLayout.LayoutParams(MATCH, WRAP));
+        TextView ad = sub("token 只放在 Worker 环境变量，不进 APK；直连模式只读无需 token，"
+                + "写操作需自备 PAT。断网不影响本地发帖，失败会标「待同步」可重试。", 10);
+        ad.setSingleLine(false); ac.addView(ad, lp(0, 8));
+        setBoxV.addView(ac, lp(0, 10));
     }
 
     private TextView groupHead(String s) {
@@ -4048,9 +4313,11 @@ public class MainActivity extends Activity {
     }
     private View btn(String s, boolean primary, View.OnClickListener l) {
         TextView t = new TextView(this);
-        t.setText(s); t.setTextSize(13); t.setGravity(Gravity.CENTER);
+        t.setText(s); t.setTextSize(12); t.setGravity(Gravity.CENTER);
         t.setTextColor(primary ? Color.WHITE : ACCENT);
-        t.setPadding(dp(11), dp(9), dp(11), dp(9));
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        t.setPadding(dp(5), dp(9), dp(5), dp(9));
         GradientDrawable g = new GradientDrawable();
         g.setColor(primary ? ACCENT : CARD);
         g.setCornerRadius(dp(12)); g.setStroke(1, primary ? ACCENT : LINE);
@@ -4743,7 +5010,17 @@ public class MainActivity extends Activity {
         v.addView(t, lp(0, 2));
         v.setTag(t);
         v.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View x) { if (idx != sel) showPage(idx, true); }
+            @Override public void onClick(View x) {
+                if (idx != sel) {
+                    x.animate().scaleX(0.90f).scaleY(0.90f).setDuration(90)
+                     .withEndAction(new Runnable() {
+                         @Override public void run() {
+                             x.animate().scaleX(1f).scaleY(1f).setDuration(140).start();
+                         }
+                     }).start();
+                    showPage(idx, true);
+                }
+            }
         });
         return v;
     }
