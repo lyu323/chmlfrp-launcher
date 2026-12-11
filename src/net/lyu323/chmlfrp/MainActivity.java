@@ -99,7 +99,9 @@ public class MainActivity extends Activity {
     private String webTitle = "";
     private org.json.JSONObject webBound = null;
     private static final int REQ_WEB_HTML = 1001;
-    private PopupWindow bindPopup;
+    private AlertDialog bindPopup;
+    private String officialSyncAt = "";
+    private long lastOfficialPull = 0;
     private TextView accV, cfgV, stateV, nodeCountV, darkToastV;
     private EditText searchV;
     private String filter = "";
@@ -138,6 +140,7 @@ public class MainActivity extends Activity {
             handleOAuth(getIntent());
             refreshInfo();
             afterLogin();
+            applyHideRecentsSetting();
             h.post(tick);
             h.postDelayed(autoStartOnce, 1600);
             h.postDelayed(autoBootOnce, 2400);
@@ -161,6 +164,7 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         try { refreshInfo(); } catch (Throwable ignored) {}
+        try { applyHideRecentsSetting(); } catch (Throwable ignored) {}
         try { if (setBoxV != null && sel == 5) renderSettings(); } catch (Throwable ignored) {}
         try { if (toolsBoxV != null && sel == 3) renderTools(); } catch (Throwable ignored) {}
     }
@@ -177,6 +181,13 @@ public class MainActivity extends Activity {
                 boolean changed = syncLocalStates();
                 if (changed && sel == 0) renderTunnelCards();
                 if (stateV != null) stateV.setText(stateText());
+                // 第十六步：本机跑着时每 12 秒回查官方在线状态，不再拿缓存当「在线」
+                long now = System.currentTimeMillis();
+                if (sp.getBoolean("setAutoSyncOfficial", true) && hasRunningCard()
+                        && now - lastOfficialPull > 12000) {
+                    lastOfficialPull = now;
+                    try { pullTunnels(); } catch (Throwable ignored) {}
+                }
             } catch (Throwable ignored) {}
             h.postDelayed(this, 2000);
         }
@@ -479,6 +490,22 @@ public class MainActivity extends Activity {
              .append(c.conn.length() > 0 ? c.conn : "0");
         card.addView(kv("\u672c\u5730\u5730\u5740", localFull.length() > 0 ? localFull : "\u2014"), lp(0, 9));
         card.addView(kv("\u96a7\u9053\u4fe1\u606f", meta.toString()), lp(0, 4));
+        card.addView(kv("官方面板", off
+                + (officialSyncAt.length() > 0 ? "  ·  同步于 " + officialSyncAt : "")), lp(0, 4));
+        card.addView(kv("本机进程", c.running ? "运行中" : "未运行"), lp(0, 4));
+        if (c.running && !"在线".equals(off)) {
+            TextView warn = sub("⚠  本机已启动，官方仍显示离线  ·  点此重新校准", 11);
+            warn.setTextColor(0xFFC05A76);
+            warn.setSingleLine(false);
+            warn.setPadding(dp(11), dp(9), dp(11), dp(9));
+            GradientDrawable wg = new GradientDrawable();
+            wg.setColor(0xFFFDEEF2); wg.setCornerRadius(dp(11)); wg.setStroke(1, 0xFFF3D6DF);
+            warn.setBackground(wg);
+            warn.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { recalibrate(c); }
+            });
+            card.addView(warn, lp(0, 8));
+        }
 
         // 节点：参考图里是一句「节点：xxx」
         if (c.node.length() > 0)
@@ -796,8 +823,9 @@ public class MainActivity extends Activity {
             "\u8bbe\u4e3a\u81ea\u542f",
             "\u7f16\u8f91\u914d\u7f6e",
             "\u7981\u7528\u96a7\u9053",
-            "\u5f3a\u5236\u4e0b\u7ebf",
-            "\u5220\u9664\u96a7\u9053"
+            "强制下线",
+            "重新校准官方状态 / 重拉配置",
+            "删除隧道"
         };
         final Runnable[] acts = {
             new Runnable() { @Override public void run() { menuDetail(c); } },
@@ -808,6 +836,7 @@ public class MainActivity extends Activity {
             new Runnable() { @Override public void run() { menuEdit(c); } },
             new Runnable() { @Override public void run() { menuDisable(c); } },
             new Runnable() { @Override public void run() { menuForceOff(c); } },
+            new Runnable() { @Override public void run() { recalibrate(c); } },
             new Runnable() { @Override public void run() { menuDelete(c); } }
         };
         for (int i = 0; i < items.length; i++) {
@@ -2126,22 +2155,26 @@ public class MainActivity extends Activity {
         et.setPadding(dp(10), dp(10), dp(10), dp(10));
         et.setGravity(Gravity.TOP);
         et.setBackground(editBg());
-        ScrollView sv = new ScrollView(this);
-        sv.addView(et, new ScrollView.LayoutParams(MATCH, WRAP));
-        sv.setPadding(dp(10), dp(6), dp(10), dp(6));
-        new AlertDialog.Builder(MainActivity.this).setTitle("编辑网站内容")
-            .setMessage("直接改 HTML；可用 {{TITLE}} {{PORT}} {{HITS}} {{LAN}} {{BOUND}} 占位符。")
-            .setView(sv)
-            .setPositiveButton("保存", new DialogInterface.OnClickListener() {
-                @Override public void onClick(DialogInterface d, int w) {
-                    String html = et.getText().toString();
-                    if (net.lyu323.chmlfrp.BuiltinWeb.saveHtml(MainActivity.this, html)) {
-                        logEx("网站", "I", "编辑并保存网站内容 · " + html.length() + " 字符");
-                        toast("已保存，刷新页面即可生效");
-                    } else toast("内容为空，未保存");
-                    renderTools();
-                }
-            }).setNegativeButton("取消", null).show();
+        final AlertDialog[] holder = new AlertDialog[1];
+        View save = btn("保存", true, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String html = et.getText().toString();
+                if (net.lyu323.chmlfrp.BuiltinWeb.saveHtml(MainActivity.this, html)) {
+                    logEx("网站", "I", "编辑并保存网站内容 · " + html.length() + " 字符");
+                    toast("已保存，刷新页面即可生效");
+                } else toast("内容为空，未保存");
+                try { if (holder[0] != null) holder[0].dismiss(); } catch (Throwable ignored) {}
+                renderTools();
+            }
+        });
+        View cancel = btn("取消", false, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try { if (holder[0] != null) holder[0].dismiss(); } catch (Throwable ignored) {}
+            }
+        });
+        holder[0] = cardDialog("编辑网站内容",
+                "直接改 HTML · 可用 {{TITLE}} {{PORT}} {{HITS}} {{LAN}} {{BOUND}} 占位符",
+                et, new View[]{save, cancel});
     }
     private void pickWebHtml() {
         try {
@@ -2187,8 +2220,22 @@ public class MainActivity extends Activity {
     private void viewWebHtml() {
         String html = net.lyu323.chmlfrp.BuiltinWeb.loadHtml(this);
         if (html.length() > 2600) html = html.substring(0, 2600) + "\n…（仅显示前 2600 字符）";
-        new AlertDialog.Builder(MainActivity.this).setTitle("当前网站源码")
-            .setMessage(html).setPositiveButton("关闭", null).show();
+        TextView tv = new TextView(this);
+        tv.setText(html); tv.setTextSize(11); tv.setTextColor(TEXT);
+        tv.setTypeface(android.graphics.Typeface.MONOSPACE);
+        tv.setPadding(dp(10), dp(10), dp(10), dp(10));
+        final AlertDialog[] holder = new AlertDialog[1];
+        View cp = btn("复制全部", true, new View.OnClickListener() {
+            @Override public void onClick(View v) { copy(net.lyu323.chmlfrp.BuiltinWeb.loadHtml(MainActivity.this)); toast("已复制"); }
+        });
+        View cl = btn("关闭", false, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try { if (holder[0] != null) holder[0].dismiss(); } catch (Throwable ignored) {}
+            }
+        });
+        holder[0] = cardDialog("当前网站源码",
+                net.lyu323.chmlfrp.BuiltinWeb.hasCustom(this) ? "自定义 HTML · 来自本机文件" : "内置默认页",
+                tv, new View[]{cp, cl});
     }
 
     // ---------------------------------------------------------------- 绑定隧道（测试）
@@ -2201,6 +2248,7 @@ public class MainActivity extends Activity {
     }
 
     /** 图1 那种系统方角列表换成：圆角粉白浮层 + 每项一张信息卡，可上下滑动。 */
+    /** 图三：选择绑定隧道 —— 统一圆角卡片弹窗。 */
     private void pickBindTunnel(View anchor) {
         final java.util.List<Card> list = new java.util.ArrayList<Card>();
         for (int i = 0; i < cards.size(); i++)
@@ -2209,86 +2257,66 @@ public class MainActivity extends Activity {
 
         LinearLayout inner = new LinearLayout(this);
         inner.setOrientation(LinearLayout.VERTICAL);
-        inner.setPadding(dp(9), dp(9), dp(9), dp(9));
-        TextView hd = title("选择要绑定的隧道", 14, true);
-        hd.setPadding(dp(7), dp(3), dp(7), dp(10));
-        inner.addView(hd, new LinearLayout.LayoutParams(MATCH, WRAP));
+        inner.setPadding(dp(2), dp(2), dp(2), dp(2));
 
         for (int i = 0; i < list.size(); i++) {
             final Card c = list.get(i);
             LinearLayout it = new LinearLayout(this);
             it.setOrientation(LinearLayout.VERTICAL);
-            it.setPadding(dp(12), dp(11), dp(12), dp(11));
-            GradientDrawable ig = new GradientDrawable();
+            it.setPadding(dp(13), dp(11), dp(13), dp(11));
             boolean bound = webBound != null && webBound.optString("name", "").equals(c.name)
                     && webBound.optString("src", "").equals(c.src);
-            ig.setColor(bound ? 0xFFFBE9EF : 0xFFFCF7F9);
-            ig.setCornerRadius(dp(13));
-            ig.setStroke(1, bound ? ACCENT : LINE);
+            GradientDrawable ig = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{bound ? 0xFFFDEFF4 : 0xFFFFFFFF, bound ? 0xFFFBE4EC : 0xFFFFF8FA});
+            ig.setCornerRadius(dp(14));
+            ig.setStroke(bound ? 2 : 1, bound ? ACCENT : LINE);
             it.setBackground(ig);
 
             LinearLayout r1 = row(null); r1.setGravity(Gravity.CENTER_VERTICAL);
-            TextView nm = title(c.title() + (bound ? "  · 已绑定" : ""), 13, true);
+            TextView nm = title(c.title() + (bound ? "  ✓ 已绑定" : ""), 13, true);
+            nm.setTextColor(bound ? ACCENT : TEXT);
             nm.setSingleLine(true); nm.setEllipsize(android.text.TextUtils.TruncateAt.END);
             r1.addView(nm, new LinearLayout.LayoutParams(0, WRAP, 1));
             r1.addView(chip(c.src), new LinearLayout.LayoutParams(WRAP, WRAP));
             it.addView(r1, new LinearLayout.LayoutParams(MATCH, WRAP));
-            it.addView(sub("节点 " + (c.node.length() > 0 ? c.node : "本机")
+
+            String local = c.extra.split("  ·")[0].trim();
+            it.addView(kv("节点", (c.node.length() > 0 ? c.node : "本机")
                     + "  ·  " + (c.type.length() > 0 ? c.type.toUpperCase() : "—")
-                    + "  ·  " + (c.official.length() > 0 ? c.official : "状态未知"), 11), lp(0, 5));
-            it.addView(sub("本地 " + (c.extra.split("  \u00b7")[0].trim().length() > 0
-                    ? c.extra.split("  \u00b7")[0].trim() : "—"), 11), lp(0, 3));
-            TextView ad = sub("公网 " + (c.domain.length() > 0 ? c.domain : "—"), 11);
-            ad.setTextColor(c.domain.length() > 0 ? ACCENT : MUTED);
-            it.addView(ad, lp(0, 3));
+                    + "  ·  " + (c.official.length() > 0 ? c.official : "状态未知")), lp(0, 5));
+            it.addView(kv("本地", local.length() > 0 ? local : "—"), lp(0, 2));
+            View ad = kv("公网", c.domain.length() > 0 ? c.domain : "—");
+            it.addView(ad, lp(0, 2));
+            try {
+                TextView av = (TextView) ((LinearLayout) ad).getChildAt(1);
+                if (c.domain.length() > 0) av.setTextColor(ACCENT);
+            } catch (Throwable ignored) {}
 
             it.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     try { if (bindPopup != null) bindPopup.dismiss(); } catch (Throwable ignored) {}
+                    bindPopup = null;
                     bindTunnel(c);
                 }
             });
             LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(MATCH, WRAP);
-            ip.topMargin = dp(7);
+            ip.topMargin = dp(8);
             inner.addView(it, ip);
         }
-        inner.addView(sub("点任意一项即绑定；绑定后网站端口会自动对齐该隧道的本地端口。", 10), lp(0, 10));
+        inner.addView(sub("点任意一项即绑定；绑定后内置网站端口会自动对齐该隧道的本地端口。", 10), lp(0, 10));
 
-        ScrollView sv = new ScrollView(this);
-        sv.setVerticalScrollBarEnabled(false);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFFFFFAFB); bg.setCornerRadius(dp(18)); bg.setStroke(1, 0xFFF0E1E6);
-        sv.setBackground(bg);
-        sv.addView(inner, new ScrollView.LayoutParams(MATCH, WRAP));
-        int W = dp(310);
-        sv.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY),
-                   View.MeasureSpec.UNSPECIFIED);
-        int natural = sv.getMeasuredHeight();
-        int[] loc = new int[2]; anchor.getLocationOnScreen(loc);
-        int scrW = getResources().getDisplayMetrics().widthPixels;
-        int scrH = getResources().getDisplayMetrics().heightPixels;
-        int below = scrH - (loc[1] + anchor.getHeight()) - dp(90);
-        int above = loc[1] - dp(90);
-        boolean down = below >= above;
-        int avail = Math.max(dp(200), down ? below : above);
-        int H = Math.max(dp(200), Math.min(natural, avail));
-        int x = loc[0] + anchor.getWidth() / 2 - W / 2;
-        if (x < dp(10)) x = dp(10);
-        if (x > scrW - W - dp(10)) x = scrW - W - dp(10);
-        int y = down ? loc[1] + anchor.getHeight() + dp(4)
-                     : Math.max(dp(12), loc[1] - H - dp(4));
-        try { if (bindPopup != null && bindPopup.isShowing()) bindPopup.dismiss(); } catch (Throwable ignored) {}
-        PopupWindow pw = new PopupWindow(sv, W, H, true);
-        pw.setOutsideTouchable(true); pw.setFocusable(true);
-        pw.setBackgroundDrawable(new ColorDrawable(0));
-        pw.setElevation(dp(12)); pw.setAnimationStyle(0);
-        pw.setOnDismissListener(new PopupWindow.OnDismissListener() {
-            @Override public void onDismiss() { bindPopup = null; }
+        View cancel = btn("取消", false, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try { if (bindPopup != null) bindPopup.dismiss(); } catch (Throwable ignored) {}
+                bindPopup = null;
+            }
         });
-        try { pw.showAtLocation(anchor, Gravity.NO_GRAVITY, x, y); }
-        catch (Throwable t) { toast("无法展开列表：" + t.getMessage()); return; }
-        bindPopup = pw;
+        try { if (bindPopup != null && bindPopup.isShowing()) bindPopup.dismiss(); } catch (Throwable ignored) {}
+        bindPopup = cardDialog("选择要绑定的隧道",
+                "共 " + list.size() + " 条  ·  自动获取官方的本地地址 / 端口 / 连接域名",
+                inner, new View[]{cancel});
     }
+
 
     private void bindTunnel(Card c) {
         String local = c.extra.length() > 0 ? c.extra : "";
@@ -2370,20 +2398,48 @@ public class MainActivity extends Activity {
         }
         toast("未在列表中找到该隧道，请先刷新");
     }
+    /** 图四：绑定隧道地址 —— 同一套圆角卡片。 */
     private void showBindAddr() {
         if (webBound == null) { toast("请先绑定隧道"); return; }
-        String d = webBound.optString("domain", "");
+        final String d = webBound.optString("domain", "");
         String local = webBound.optString("local", "");
         String link = d.length() > 0 ? (d.contains(".") ? "http://" + d : d) : "（官方未返回连接地址）";
-        new AlertDialog.Builder(MainActivity.this).setTitle("绑定隧道地址")
-            .setMessage("本机：" + local + "\n公网：" + link
-                    + "\n内置网站：http://127.0.0.1:" + webPort
-                    + "\n\n来源：官方 /tunnel 的 dorp / nport / localip（CPO 为本机 cpolar.yml）")
-            .setPositiveButton("复制公网", new DialogInterface.OnClickListener() {
-                @Override public void onClick(DialogInterface x, int w) {
-                    copy(webBound.optString("domain", "")); toast("已复制");
-                }
-            }).setNegativeButton("关闭", null).show();
+
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.addView(kv("隧道", webBound.optString("name", "?") + "  ["
+                + webBound.optString("src", "?") + "]"), lp(0, 2));
+        body.addView(kv("节点", webBound.optString("node", "?")), lp(0, 2));
+        body.addView(kv("本机", local), lp(0, 2));
+        body.addView(kv("公网", link), lp(0, 2));
+        body.addView(kv("内置网站", "http://127.0.0.1:" + webPort), lp(0, 2));
+        View hr = new View(this); hr.setBackgroundColor(LINE);
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(MATCH, 1);
+        hp.topMargin = dp(9); hp.bottomMargin = dp(6);
+        body.addView(hr, hp);
+        body.addView(sub("来源：官方 /tunnel 的 dorp / nport / localip（CPO 为本机 cpolar.yml）", 10), lp(0, 2));
+
+        View cp = btn("复制公网", true, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                copy(d); toast("已复制公网地址");
+                logEx("绑定", "I", "复制绑定公网地址 · " + d);
+            }
+        });
+        View op = btn("打开公网", false, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (d.length() > 0) openUrl(d.contains(".") ? "http://" + d : d);
+                else toast("官方未返回连接地址");
+            }
+        });
+        final AlertDialog[] holder = new AlertDialog[1];
+        View cl = btn("关闭", false, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try { if (holder[0] != null) holder[0].dismiss(); } catch (Throwable ignored) {}
+            }
+        });
+        holder[0] = cardDialog("绑定隧道地址",
+                "本机地址 → 公网地址  ·  端口已自动对齐",
+                body, new View[]{cp, op, cl});
     }
 
     private void fillLogPage(LinearLayout box) {
@@ -2609,6 +2665,54 @@ public class MainActivity extends Activity {
                 "\u5efa\u8bae\u5ffd\u7565\u7535\u6c60\u4f18\u5316\u4ee5\u9632\u65ad\u7ebf", bat,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { requestBattery(); }
+                }), lp(0, 9));
+
+        setBoxV.addView(groupHead("官方状态与启动"), lp(0, 20));
+        setBoxV.addView(setSwitchRow("⟳", "启动后自动同步官方状态",
+                "启动后多次回查 /tunnel，并每 12 秒轮询，避免客户端拿缓存当「在线」",
+                sp.getBoolean("setAutoSyncOfficial", true), new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        boolean on = !sp.getBoolean("setAutoSyncOfficial", true);
+                        sp.edit().putBoolean("setAutoSyncOfficial", on).commit();
+                        logEx("设置", "I", "启动后自动同步官方状态 = " + on);
+                        renderSettings(); toast(on ? "已开启自动同步" : "已关闭自动同步");
+                    }
+                }), lp(0, 10));
+        setBoxV.addView(setSwitchRow("⚑", "单隧道优先官方参数启动",
+                "用 -u 令牌 -p 隧道ID 启动（官方客户端同款），内核不支持时自动回落配置模式",
+                sp.getBoolean("setOfficialMode", true), new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        boolean on = !sp.getBoolean("setOfficialMode", true);
+                        sp.edit().putBoolean("setOfficialMode", on).commit();
+                        logEx("设置", "I", "单隧道官方参数启动 = " + on);
+                        renderSettings(); toast(on ? "已开启，下次启动生效" : "已关闭");
+                    }
+                }), lp(0, 9));
+
+        setBoxV.addView(groupHead("隐私与后台"), lp(0, 20));
+        setBoxV.addView(setSwitchRow("○", "隐藏后台（最近任务不显示）",
+                "从多任务卡片里移除本 App；前台服务通知仍可见，可点通知或桌面图标返回",
+                sp.getBoolean("setHideRecents", false), new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        boolean on = !sp.getBoolean("setHideRecents", false);
+                        sp.edit().putBoolean("setHideRecents", on).commit();
+                        applyHideRecentsSetting();
+                        logEx("设置", "I", "隐藏后台（最近任务不显示） = " + on);
+                        renderSettings();
+                        toast(on ? "已开启：最近任务不再显示本 App" : "已关闭");
+                    }
+                }), lp(0, 10));
+        setBoxV.addView(setSwitchRow("◑", "通知最小化",
+                "降低前台服务通知优先级、不染色；Android 8+ 仍会保留一条通知",
+                getSharedPreferences("slim", MODE_PRIVATE).getBoolean("silentNotify", false),
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        SharedPreferences pv = getSharedPreferences("slim", MODE_PRIVATE);
+                        boolean on = !pv.getBoolean("silentNotify", false);
+                        pv.edit().putBoolean("silentNotify", on).commit();
+                        logEx("设置", "I", "通知最小化 = " + on);
+                        renderSettings(); toast(on ? "已开启通知最小化" : "已关闭");
+                    }
                 }), lp(0, 9));
 
         setBoxV.addView(groupHead("\u5e94\u7528"), lp(0, 20));
@@ -2877,6 +2981,108 @@ public class MainActivity extends Activity {
     }
 
     /** 结构化日志：时间 + 级别 + 来源 + 正文，日志页能一眼看出是哪条隧道、哪个地址。 */
+    private String nowHms() {
+        return new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
+                .format(new java.util.Date());
+    }
+    private boolean hasRunningCard() {
+        for (int i = 0; i < cards.size(); i++) if (cards.get(i).running) return true;
+        return false;
+    }
+    /** 手动校准：重新拉官方配置 + 重启 + 再回查官方状态。 */
+    private void recalibrate(final Card c) {
+        logEx("校准", "I", "手动校准 · " + cardDetail(c)
+                + " · 重新拉取官方配置并重启，随后回查官方在线状态");
+        toast("正在重新拉取官方配置并重启…");
+        try { stopFor(c.src, c); } catch (Throwable ignored) {}
+        h.postDelayed(new Runnable() { @Override public void run() {
+            try { startFor(c.src, c); } catch (Throwable ignored) {}
+        } }, 1200);
+        h.postDelayed(new Runnable() { @Override public void run() {
+            try { pullTunnels(); renderTunnelCards(); } catch (Throwable ignored) {}
+            logEx("校准", "I", "校准完成 · 已回查官方状态 · 同步于 " + officialSyncAt
+                    + " · " + cardDetail(c));
+        } }, 6000);
+    }
+    /** 隐藏后台：写 slim 偏好并真正把本任务从最近任务里排除。 */
+    private void applyHideRecentsSetting() {
+        try {
+            boolean on = sp.getBoolean("setHideRecents", false);
+            getSharedPreferences("slim", MODE_PRIVATE).edit()
+                    .putBoolean("hideRecents", on).commit();
+            net.lyu323.chmlfrp.Privacy.applyRecents(MainActivity.this);
+            if (on) logEx("隐私", "I", "隐藏后台已生效 · 本 App 不在最近任务列表显示");
+        } catch (Throwable ignored) {}
+    }
+
+    /** 统一圆角卡片弹窗：粉白渐变 + 强调圆点标题 + 副标题 + 可滚动内容 + 页脚按钮。 */
+    private AlertDialog cardDialog(String ttl, String subTxt, View body, View[] footer) {
+        int sw = getResources().getDisplayMetrics().widthPixels;
+        int sh = getResources().getDisplayMetrics().heightPixels;
+        final int wpx = sw - dp(32);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xFFFFFFFF, 0xFFFFF6F9});
+        g.setCornerRadius(dp(20)); g.setStroke(1, LINE);
+        root.setBackground(g); root.setElevation(dp(14));
+
+        LinearLayout hd = row(null); hd.setGravity(Gravity.CENTER_VERTICAL);
+        hd.setPadding(dp(16), dp(14), dp(12), dp(10));
+        TextView dot = new TextView(this); dot.setText("●");
+        dot.setTextSize(11); dot.setTextColor(ACCENT);
+        hd.addView(dot, new LinearLayout.LayoutParams(WRAP, WRAP));
+        LinearLayout tx = new LinearLayout(this); tx.setOrientation(LinearLayout.VERTICAL);
+        tx.setPadding(dp(9), 0, 0, 0);
+        tx.addView(title(ttl, 16, true), new LinearLayout.LayoutParams(MATCH, WRAP));
+        if (subTxt != null && subTxt.length() > 0)
+            tx.addView(sub(subTxt, 10), lp(0, 3));
+        hd.addView(tx, new LinearLayout.LayoutParams(0, WRAP, 1));
+        final TextView x = new TextView(this); x.setText("✕"); x.setTextSize(16);
+        x.setTextColor(MUTED); x.setPadding(dp(9), dp(4), dp(5), dp(4));
+        hd.addView(x, new LinearLayout.LayoutParams(WRAP, WRAP));
+        root.addView(hd, new LinearLayout.LayoutParams(MATCH, WRAP));
+        View hr = new View(this); hr.setBackgroundColor(LINE);
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(MATCH, 1);
+        hp.leftMargin = dp(16); hp.rightMargin = dp(16);
+        root.addView(hr, hp);
+
+        ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.setPadding(dp(14), dp(10), dp(14), dp(4));
+        sv.addView(body, new ScrollView.LayoutParams(MATCH, WRAP));
+        body.measure(View.MeasureSpec.makeMeasureSpec(wpx - dp(28), View.MeasureSpec.EXACTLY),
+                     View.MeasureSpec.UNSPECIFIED);
+        int maxH = (int) (sh * 0.60);
+        int bh = Math.max(dp(60), Math.min(body.getMeasuredHeight(), maxH));
+        root.addView(sv, new LinearLayout.LayoutParams(MATCH, bh + dp(16)));
+
+        if (footer != null && footer.length > 0) {
+            LinearLayout ft = row(null); ft.setGravity(Gravity.CENTER_VERTICAL);
+            ft.setPadding(dp(14), dp(6), dp(14), dp(14));
+            for (int i = 0; i < footer.length; i++) ft.addView(footer[i], lpw());
+            root.addView(ft, new LinearLayout.LayoutParams(MATCH, WRAP));
+        }
+        final AlertDialog d = new AlertDialog.Builder(MainActivity.this).setView(root).create();
+        d.setCanceledOnTouchOutside(true);
+        d.show();
+        try {
+            android.view.Window w = d.getWindow();
+            if (w != null) {
+                w.setBackgroundDrawable(new ColorDrawable(0));
+                w.setDimAmount(0.42f);
+                android.view.WindowManager.LayoutParams lpw2 = w.getAttributes();
+                lpw2.width = wpx;
+                lpw2.height = android.view.WindowManager.LayoutParams.WRAP_CONTENT;
+                w.setAttributes(lpw2);
+            }
+        } catch (Throwable ignored) {}
+        x.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { try { d.dismiss(); } catch (Throwable ignored) {} }
+        });
+        return d;
+    }
+
     private void logEx(String tag, String level, String msg) {
         try {
             java.io.File f = new java.io.File(getFilesDir(), "runtime.log");
@@ -3642,6 +3848,7 @@ public class MainActivity extends Activity {
         pullRemote(true);
     }
     private void pullTunnels() {
+        officialSyncAt = nowHms();
         final String t = token();
         if (t.length() == 0) { syncLocalStates(); renderTunnelCards(); return; }
         new Thread(new Runnable() {
@@ -3851,19 +4058,42 @@ public class MainActivity extends Activity {
     }
     private void doStartChm(final String want) {
         try {
+            // 第十六步：单隧道优先官方客户端同款 -u <令牌> -p <隧道ID>，
+            // 让 frps 把隧道登记到官方面板；内核不支持时服务自动回落 config 模式。
+            java.util.List<Card> act = activeCards(activeNames());
+            String mode = "config", ut = "", pid = "";
+            if (sp.getBoolean("setOfficialMode", true) && act.size() == 1
+                    && act.get(0).id.length() > 0) {
+                mode = "official"; ut = token(); pid = act.get(0).id;
+            }
             String extras = sp.getString("chmExtraConfigs", "");
-            Intent sv = new Intent(this, FrpService.class)
-                .setAction(FrpService.ACTION_START)
-                .putExtra(FrpService.EXTRA_MODE, "config")
-                .putExtra(FrpService.EXTRA_UTOKEN, "")
-                .putExtra(FrpService.EXTRA_PID, "")
-                .putExtra(FrpService.EXTRA_FORCE_RESTART, true)
+            Intent sv = new Intent(this, net.lyu323.chmlfrp.FrpService.class)
+                .setAction(net.lyu323.chmlfrp.FrpService.ACTION_START)
+                .putExtra(net.lyu323.chmlfrp.FrpService.EXTRA_MODE, mode)
+                .putExtra(net.lyu323.chmlfrp.FrpService.EXTRA_UTOKEN, ut)
+                .putExtra(net.lyu323.chmlfrp.FrpService.EXTRA_PID, pid)
+                .putExtra(net.lyu323.chmlfrp.FrpService.EXTRA_FORCE_RESTART, true)
                 .putExtra("extraConfigs", extras);
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(sv); else startService(sv);
             darkToast("已请求启动 " + want);
             logEx("隧道", "I", "启动请求 · " + want
+                    + " · 模式 " + ("official".equals(mode)
+                        ? "官方参数 -u/-p (隧道ID " + pid + ")" : "配置文件 -c")
                     + " · 附加配置 " + (extras.length() > 0 ? "有" : "无")
                     + " · " + activeDetailLine());
+            // 启动后多次回查官方在线状态，抓到服务端由离线转在线的瞬间
+            final int[] delays = {3000, 8000, 16000, 30000};
+            for (int q = 0; q < delays.length; q++) {
+                final int seq = q + 1;
+                h.postDelayed(new Runnable() { @Override public void run() {
+                    if (!alive || !sp.getBoolean("setAutoSyncOfficial", true)) return;
+                    try {
+                        pullTunnels();
+                        logEx("状态", "I", "启动后第 " + seq
+                                + " 次回查官方在线状态 · 同步于 " + officialSyncAt);
+                    } catch (Throwable ignored) {}
+                } }, delays[q]);
+            }
             h.postDelayed(new Runnable() {
                 @Override public void run() { syncLocalStates(); renderTunnelCards(); }
             }, 1500);

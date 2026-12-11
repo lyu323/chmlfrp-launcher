@@ -270,14 +270,12 @@ public class FrpService extends Service {
         final Thread notifier = new Thread(new Runnable() {
             @Override public void run() {
                 while (my == epoch && !userStopped) {
-                    try { Thread.sleep(3000); } catch (Exception e) { break; }
+                    try { Thread.sleep(1000); } catch (Exception e) { break; }
                     if (my != epoch || userStopped) break;
                     try {
-                        if (prefs(FrpService.this).getBoolean("notifySpeed", true)) {
-                            NotificationManager nm = (NotificationManager)
-                                    getSystemService(Context.NOTIFICATION_SERVICE);
-                            nm.notify(1, buildNotification());
-                        }
+                        NotificationManager nm = (NotificationManager)
+                                getSystemService(Context.NOTIFICATION_SERVICE);
+                        nm.notify(1, buildNotification());
                     } catch (Exception ignored) {}
                 }
             }
@@ -666,6 +664,42 @@ public class FrpService extends Service {
                 : String.format("%02d:%02d", mm, ss);
     }
 
+    /** 第十六步：本次运行的绝对开始时刻，给通知栏「什么时候开始运行」用。 */
+    public static String startedAtText() {
+        if (startedAt <= 0) return "—";
+        return new java.text.SimpleDateFormat("yyyy/MM/dd HH:mm:ss",
+                java.util.Locale.getDefault()).format(new java.util.Date(startedAt));
+    }
+    public static String startedAtShort() {
+        if (startedAt <= 0) return "—";
+        return new java.text.SimpleDateFormat("HH:mm:ss",
+                java.util.Locale.getDefault()).format(new java.util.Date(startedAt));
+    }
+
+    /** 通知展开区：把每行开头的短标签（开始 / 隧道 / 节点 …）加粗并染主题色，层次更清楚。 */
+    public static CharSequence styledBig(String text) {
+        android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(text);
+        int p = 0;
+        while (p < text.length()) {
+            int e = text.indexOf('\n', p);
+            if (e < 0) e = text.length();
+            int k = 0;
+            while (k < e - p) {
+                char ch = text.charAt(p + k);
+                if (ch == ' ' || ch == '\u3000' || ch == '\u00b7') break;
+                k++;
+            }
+            if (k > 0 && k <= 4 && p + k < e) {
+                sb.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
+                        p, p + k, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                sb.setSpan(new android.text.style.ForegroundColorSpan(0xFFB8657C),
+                        p, p + k, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            p = e + 1;
+        }
+        return sb;
+    }
+
     static File kernel(Context c) {
         ApplicationInfo ai = c.getApplicationInfo();
         return new File(ai.nativeLibraryDir, KERNEL_NAME);
@@ -880,6 +914,9 @@ public class FrpService extends Service {
         if (onlyWeb) line = "http://127.0.0.1:" + net.lyu323.chmlfrp.BuiltinWeb.port()
                 + " · 访问 " + net.lyu323.chmlfrp.BuiltinWeb.hits() + " 次";
 
+        if (running && uptime.length() > 0)
+            line = line + "  \u00b7  \u5df2\u8fd0\u884c " + uptime;
+
         Notification.Builder b;
         if (Build.VERSION.SDK_INT >= 26) b = new Notification.Builder(this, "frp");
         else b = new Notification.Builder(this);
@@ -908,13 +945,19 @@ public class FrpService extends Service {
             b.setWhen(startedAt);
             b.setShowWhen(true);
         }
-        if (node.length() > 0) b.setSubText(node);
+        if (running && startedAt > 0)
+            b.setSubText("\u5f00\u59cb " + startedAtShort() + "  \u00b7  \u5df2\u8fd0\u884c " + uptime);
+        else if (node.length() > 0) b.setSubText(node);
 
         // 展开内容按「密度」生成：OriginOS 等 ROM 对 BigTextStyle 行数有硬上限
         // （截图里只显示到「守护 关闭」就被截断了），默认紧凑只给 5 行关键信息。
         StringBuilder big = new StringBuilder();
+        if (running && startedAt > 0) {
+            big.append("\u5f00\u59cb  ").append(startedAtText()).append('\n');
+            big.append("\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500").append('\n');
+        }
         if (density == 0 || silentMode) {
-            big.append(state).append(" · ").append(uptime);
+            big.append(state).append("  \u00b7  \u5df2\u8fd0\u884c ").append(uptime);
             if (proxyCount > 1) big.append(" · ").append(proxyCount).append(" 条隧道");
             big.append('\n');
             big.append("隧道  ").append(name.length() > 0 ? name : "—").append('\n');
@@ -965,12 +1008,12 @@ public class FrpService extends Service {
                .append("\n地址  http://127.0.0.1:").append(net.lyu323.chmlfrp.BuiltinWeb.port());
         }
         if (!Traffic.available) big.append("\n设备不支持 UID 流量统计");
-        big.append("\n\n点此返回启动器 · 下方按钮可直接启停 / 复制 / 看日志");
+        big.append("\n\n\u25b8 \u70b9\u6b64\u8fd4\u56de\u542f\u52a8\u5668  \u00b7  \u4e0b\u65b9\u6309\u94ae\u53ef\u76f4\u63a5\u542f\u505c / \u590d\u5236 / \u770b\u65e5\u5fd7");
 
         b.setStyle(new Notification.BigTextStyle()
                 .setBigContentTitle(title)
                 .setSummaryText(host)
-                .bigText(big.toString().trim()));
+                .bigText(styledBig(big.toString().trim())));
 
         if (Build.VERSION.SDK_INT >= 20) {
             boolean on = running || waiting;

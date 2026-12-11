@@ -30,17 +30,31 @@ public final class Privacy {
 
     private static SharedPreferences sp(Context c) { return c.getSharedPreferences("slim", 0); }
 
-    public static boolean recents(Context c) { return false; }
-    public static boolean silent(Context c) { return false; }
-    public static boolean lockPrivate(Context c) { return false; }
-    public static boolean mask(Context c) { return false; }
+    public static boolean recents(Context c) { return sp(c).getBoolean(K_RECENTS, false); }
+    public static boolean silent(Context c) { return sp(c).getBoolean(K_SILENT, false); }
+    public static boolean lockPrivate(Context c) { return sp(c).getBoolean(K_LOCK, false); }
+    public static boolean mask(Context c) { return sp(c).getBoolean(K_MASK, false); }
 
-    public static void set(Context c, String key, boolean v) {}
+    public static void set(Context c, String key, boolean v) {
+        sp(c).edit().putBoolean(key, v).commit();
+    }
 
-    public static boolean anyOn(Context c) { return false; }
+    public static boolean anyOn(Context c) {
+        return recents(c) || silent(c) || lockPrivate(c) || mask(c);
+    }
 
     /** 在最近任务列表里隐藏/恢复。返回是否设置成功。 */
-    public static boolean applyRecents(Activity a) { return false; }
+    /** 第十六步：真正把当前任务从「最近任务」里排除 / 恢复。 */
+    public static boolean applyRecents(Activity a) {
+        if (android.os.Build.VERSION.SDK_INT < 21) return false;
+        try {
+            ActivityManager am = (ActivityManager) a.getSystemService(Context.ACTIVITY_SERVICE);
+            java.util.List<ActivityManager.AppTask> ts = am.getAppTasks();
+            boolean hide = recents(a);
+            for (int i = 0; i < ts.size(); i++) ts.get(i).setExcludeFromRecents(hide);
+            return true;
+        } catch (Throwable t) { return false; }
+    }
 
     /** 通知里显示的域名：打码时只保留长度提示，不泄露真实地址；默认原样返回真实值。 */
     public static String endpoint(Context c, String real) {
@@ -54,7 +68,15 @@ public final class Privacy {
         return mask(c) ? "••••" : real;
     }
 
-    public static int visibility(Context c) { return 0; }
+    public static int visibility(Context c) {
+        return lockPrivate(c) ? android.app.Notification.VISIBILITY_PRIVATE
+                : android.app.Notification.VISIBILITY_PUBLIC;
+    }
 
-    public static String summary(Context c) { return ""; }
+    public static String summary(Context c) {
+        int n = 0;
+        if (recents(c)) n++; if (silent(c)) n++;
+        if (lockPrivate(c)) n++; if (mask(c)) n++;
+        return n == 0 ? "全部关闭" : n + " 项已开启";
+    }
 }
