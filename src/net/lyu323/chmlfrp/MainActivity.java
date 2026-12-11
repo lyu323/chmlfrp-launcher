@@ -93,6 +93,8 @@ public class MainActivity extends Activity {
     private boolean autoBootDone = false;
     // 第十四步：功能页 / 内置网站 / 绑定隧道
     private LinearLayout toolsBoxV;
+    private int toolsTab = 0;
+    private LinearLayout toolsRootV;
     private TextView webStateV, webHitV, bindInfoV, webSourceV;
     private EditText webPortV, webTitleV;
     private int webPort = 8080;
@@ -176,7 +178,7 @@ public class MainActivity extends Activity {
         try { refreshInfo(); } catch (Throwable ignored) {}
         try { applyHideRecentsSetting(); } catch (Throwable ignored) {}
         try { if (setBoxV != null && sel == 5) renderSettings(); } catch (Throwable ignored) {}
-        try { if (toolsBoxV != null && sel == 3) renderTools(); } catch (Throwable ignored) {}
+        try { if (toolsRootV != null && sel == 3) renderTools(); } catch (Throwable ignored) {}
     }
     @Override protected void onDestroy() {
         alive = false; h.removeCallbacksAndMessages(null);
@@ -334,7 +336,7 @@ public class MainActivity extends Activity {
     }
 
     private void setSel(int i) {
-        if (refreshFabV != null) refreshFabV.setVisibility(i == 5 ? View.GONE : View.VISIBLE);
+        if (refreshFabV != null) refreshFabV.setVisibility(i == 3 || i == 5 ? View.GONE : View.VISIBLE);
         if (logBarV != null) logBarV.setVisibility(i == 2 ? View.VISIBLE : View.GONE);
         for (int k = 0; k < 6; k++) {
             View v = tabs[k]; if (v == null) continue;
@@ -2008,15 +2010,416 @@ public class MainActivity extends Activity {
     // ================================================================ ④ 日志页（图7 + 图8）
     // ================================================================ ④ 功能页（内置网站 + 绑定隧道·测试）
     private void fillToolsPage(LinearLayout box) {
-        toolsBoxV = box;
+        toolsRootV = box;
         renderTools();
     }
 
+    /** 第二十一步：功能页顶部三段导航，沿用底部 Dock 的玻璃胶囊质感。 */
+    private View buildToolsNav() {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.HORIZONTAL);
+        wrap.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout seg = new LinearLayout(this);
+        seg.setOrientation(LinearLayout.HORIZONTAL);
+        seg.setPadding(dp(5), dp(5), dp(5), dp(5));
+        GradientDrawable sg = new GradientDrawable();
+        sg.setColor(0xF8FFFFFF); sg.setCornerRadius(dp(23)); sg.setStroke(1, LINE);
+        seg.setBackground(sg); seg.setElevation(dp(4));
+        final String[] labels = {"内置网站", "社区功能", "未知"};
+        final String[] icons = {"\u25c9", "\u2726", "\u25cc"};
+        for (int i = 0; i < 3; i++) {
+            final int idx = i;
+            boolean on = (toolsTab == i);
+            LinearLayout it = new LinearLayout(this);
+            it.setOrientation(LinearLayout.VERTICAL);
+            it.setGravity(Gravity.CENTER);
+            it.setPadding(dp(4), dp(7), dp(4), dp(7));
+            GradientDrawable ig = new GradientDrawable();
+            ig.setColor(on ? ACCENT : 0x00000000);
+            ig.setCornerRadius(dp(18));
+            it.setBackground(ig);
+            TextView ic = new TextView(this);
+            ic.setText(icons[i]); ic.setTextSize(12); ic.setGravity(Gravity.CENTER);
+            ic.setTextColor(on ? Color.WHITE : ACCENT);
+            it.addView(ic, lp(0, 0));
+            TextView tx = new TextView(this);
+            tx.setText(labels[i]); tx.setTextSize(11); tx.setGravity(Gravity.CENTER);
+            tx.setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
+            tx.setTextColor(on ? Color.WHITE : MUTED);
+            it.addView(tx, lp(0, 1));
+            it.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (toolsTab == idx) { renderTools(); return; }
+                    toolsTab = idx;
+                    logEx("功能", "I", "切换功能子页 · " + labels[idx]);
+                    renderTools();
+                }
+            });
+            seg.addView(it, new LinearLayout.LayoutParams(0, WRAP, 1));
+        }
+        wrap.addView(seg, new LinearLayout.LayoutParams(0, WRAP, 1));
+        TextView rf = new TextView(this);
+        rf.setText("\u21bb"); rf.setTextSize(18); rf.setTextColor(ACCENT);
+        rf.setGravity(Gravity.CENTER);
+        GradientDrawable rg = new GradientDrawable();
+        rg.setShape(GradientDrawable.OVAL);
+        rg.setColor(0xF8FFFFFF); rg.setStroke(1, LINE);
+        rf.setBackground(rg); rf.setElevation(dp(3));
+        rf.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { doRefresh(); }
+        });
+        LinearLayout.LayoutParams rpp = new LinearLayout.LayoutParams(dp(40), dp(40));
+        rpp.leftMargin = dp(10);
+        wrap.addView(rf, rpp);
+        return wrap;
+    }
+
+    /** 内置网站页顶部三格概览，不和下面状态卡重复。 */
+    private View webOverview() {
+        LinearLayout line = row(null);
+        String[] lab = {"访问次数", "可下载文件", "公网链路"};
+        String[] val = new String[3];
+        try { val[0] = String.valueOf(net.lyu323.chmlfrp.BuiltinWeb.hits()); } catch (Throwable t) { val[0] = "—"; }
+        try { val[1] = net.lyu323.chmlfrp.BuiltinWeb.files(MainActivity.this).length + " 个"; } catch (Throwable t) { val[1] = "—"; }
+        val[2] = linkShort();
+        for (int i = 0; i < 3; i++) {
+            LinearLayout cell = new LinearLayout(this);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setGravity(Gravity.CENTER);
+            cell.setPadding(dp(6), dp(11), dp(6), dp(11));
+            GradientDrawable cg = new GradientDrawable();
+            cg.setColor(CARD); cg.setCornerRadius(dp(14)); cg.setStroke(1, LINE);
+            cell.setBackground(cg);
+            TextView v = title(val[i], 12, true);
+            v.setTextColor(i == 2 && val[i].startsWith("⚠") ? 0xFFC05A76 : ACCENT);
+            v.setGravity(Gravity.CENTER); v.setSingleLine(true);
+            v.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            cell.addView(v, lp(0, 0));
+            TextView l = sub(lab[i], 10); l.setGravity(Gravity.CENTER);
+            cell.addView(l, lp(0, 3));
+            LinearLayout.LayoutParams cpp = new LinearLayout.LayoutParams(0, WRAP, 1);
+            cpp.rightMargin = i < 2 ? dp(8) : 0;
+            line.addView(cell, cpp);
+        }
+        return line;
+    }
+    private String linkShort() {
+        String s = LinkTruth.readAny(this, "chmlfrp", "chmlfrp")[0];
+        if (LinkTruth.OK.equals(s)) return "✓ 可访问";
+        if (LinkTruth.VHOST.equals(s)) return "⚠ 未命中";
+        if (LinkTruth.NOREPLY.equals(s)) return "⚠ 无响应";
+        if (LinkTruth.LOCAL.equals(s)) return "⚠ 本机异常";
+        if (LinkTruth.IDLE.equals(s)) return "○ 未运行";
+        return "◌ 确认中";
+    }
+
+    /** 社区行：圆形徽章 + 标题 + 副标题 + 右箭头，整行可点。 */
+    private View communityRow(String icon, int color, String ttl, String desc,
+                              View.OnClickListener l) {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(dp(4), dp(9), dp(4), dp(9));
+        TextView b = new TextView(this);
+        b.setText(icon); b.setTextSize(14); b.setGravity(Gravity.CENTER);
+        b.setTextColor(color);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.argb(26, Color.red(color), Color.green(color), Color.blue(color)));
+        bg.setCornerRadius(dp(12));
+        b.setBackground(bg);
+        r.addView(b, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        LinearLayout mid = new LinearLayout(this);
+        mid.setOrientation(LinearLayout.VERTICAL);
+        TextView t = title(ttl, 13, true);
+        mid.addView(t, lp(0, 0));
+        TextView d = sub(desc, 10);
+        d.setSingleLine(false);
+        mid.addView(d, lp(0, 2));
+        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, WRAP, 1);
+        mp.leftMargin = dp(11);
+        r.addView(mid, mp);
+        if (l != null) {
+            TextView arrow = new TextView(this);
+            arrow.setText("\u203a"); arrow.setTextSize(19); arrow.setTextColor(0xFFC9AEB8);
+            r.addView(arrow, new LinearLayout.LayoutParams(WRAP, WRAP));
+            r.setOnClickListener(l);
+        }
+        return r;
+    }
+    private View communityDivider() {
+        View v = new View(this);
+        v.setBackgroundColor(LINE);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(MATCH, 1);
+        p.leftMargin = dp(48);
+        v.setLayoutParams(p);
+        return v;
+    }
+    private void communityGroup(LinearLayout box, String name, String count, View[] rows) {
+        LinearLayout hr = row(null);
+        hr.setGravity(Gravity.CENTER_VERTICAL);
+        TextView h = title(name, 14, true); h.setTextColor(ACCENT);
+        hr.addView(h, new LinearLayout.LayoutParams(0, WRAP, 1));
+        hr.addView(sub(count, 10), new LinearLayout.LayoutParams(WRAP, WRAP));
+        box.addView(hr, lp(0, 18));
+        LinearLayout c = card(null);
+        c.setPadding(dp(10), dp(6), dp(10), dp(6));
+        for (int i = 0; i < rows.length; i++) {
+            c.addView(rows[i], lp(0, 0));
+            if (i < rows.length - 1) c.addView(communityDivider(), lp(0, 0));
+        }
+        box.addView(c, lp(0, 8));
+    }
+    private View communityHero() {
+        LinearLayout h = new LinearLayout(this);
+        h.setOrientation(LinearLayout.VERTICAL);
+        h.setPadding(dp(18), dp(18), dp(18), dp(16));
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xFFFFE7EF, 0xFFFFFFFF});
+        g.setCornerRadius(dp(20)); g.setStroke(1, LINE);
+        h.setBackground(g);
+        LinearLayout top = row(null); top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView tag = sub("COMMUNITY  ·  社区", 10); tag.setTextColor(ACCENT);
+        top.addView(tag, new LinearLayout.LayoutParams(0, WRAP, 1));
+        TextView star = new TextView(this); star.setText("\u2726");
+        star.setTextSize(20); star.setTextColor(ACCENT);
+        top.addView(star, new LinearLayout.LayoutParams(WRAP, WRAP));
+        h.addView(top, lp(0, 0));
+        h.addView(title("一起把隧道玩明白", 18, true), lp(0, 6));
+        TextView d = sub("官方入口、交流群、实用工具与关于信息，都收在这里。", 11);
+        d.setSingleLine(false); h.addView(d, lp(0, 5));
+        LinearLayout acts = row(null);
+        acts.addView(btn("加入交流群", true, new View.OnClickListener() {
+            @Override public void onClick(View v) { openQq(); }
+        }), lpw());
+        acts.addView(btn("检查更新", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { checkUpdate(); }
+        }), lpw());
+        h.addView(acts, new LinearLayout.LayoutParams(MATCH, WRAP));
+        return h;
+    }
+    private View communityQuick() {
+        final String[] ic = {"\u25c9", "\u25c8", "\u2726", "\u21bb"};
+        final String[] lb = {"官网", "管理面板", "QQ 群", "检查更新"};
+        final int[] cl = {0xFFB8657C, 0xFF5B8DEF, 0xFF3E9B6C, 0xFFD98B3A};
+        final View.OnClickListener[] ac = {
+            new View.OnClickListener() { @Override public void onClick(View v) { openUrl("https://www.chmlfrp.net/"); } },
+            new View.OnClickListener() { @Override public void onClick(View v) { openUrl("https://panel.chmlfrp.net/"); } },
+            new View.OnClickListener() { @Override public void onClick(View v) { openQq(); } },
+            new View.OnClickListener() { @Override public void onClick(View v) { checkUpdate(); } }
+        };
+        LinearLayout outer = new LinearLayout(this);
+        outer.setOrientation(LinearLayout.VERTICAL);
+        for (int r = 0; r < 2; r++) {
+            LinearLayout line = row(null);
+            for (int q = 0; q < 2; q++) {
+                final int i = r * 2 + q;
+                LinearLayout cell = new LinearLayout(this);
+                cell.setOrientation(LinearLayout.VERTICAL);
+                cell.setGravity(Gravity.CENTER);
+                cell.setPadding(dp(8), dp(11), dp(8), dp(11));
+                GradientDrawable cg = new GradientDrawable();
+                cg.setColor(Color.argb(18, Color.red(cl[i]), Color.green(cl[i]), Color.blue(cl[i])));
+                cg.setCornerRadius(dp(16)); cg.setStroke(1, LINE);
+                cell.setBackground(cg);
+                TextView a = new TextView(this);
+                a.setText(ic[i]); a.setTextSize(18); a.setTextColor(cl[i]);
+                a.setGravity(Gravity.CENTER);
+                cell.addView(a, lp(0, 0));
+                TextView t = title(lb[i], 11, true); t.setGravity(Gravity.CENTER);
+                cell.addView(t, lp(0, 3));
+                cell.setOnClickListener(ac[i]);
+                LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, WRAP, 1);
+                cp.rightMargin = q == 0 ? dp(8) : 0;
+                line.addView(cell, cp);
+            }
+            outer.addView(line, lp(0, 8));
+        }
+        return outer;
+    }
+
+    private String appVersion() {
+        try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
+        catch (Throwable t) { return "—"; }
+    }
+    private String firstPublicLink() {
+        try {
+            for (int i = 0; i < cards.size(); i++) {
+                String d = cards.get(i).domain;
+                if (d != null && d.indexOf('.') > 0)
+                    return "https://" + d.replaceAll("^https?://", "").replaceAll("/.*$", "");
+            }
+        } catch (Throwable ignored) {}
+        return "";
+    }
+    private void copyDiag() {
+        StringBuilder b = new StringBuilder();
+        b.append("版本 ").append(appVersion()).append('\n');
+        b.append("ROM ").append(RomCompat.rom()).append('\n');
+        b.append("电池 ").append(RomCompat.batteryLine(this)).append('\n');
+        b.append("内核 ").append(kernelDiag()).append('\n');
+        b.append("链路 ").append(LinkTruth.diag(this, "chmlfrp", "chmlfrp")).append('\n');
+        b.append("登录 ").append(CredVault.diag(this)).append('\n');
+        b.append("配置 ").append(configText()).append('\n');
+        b.append("时间 ").append(nowHms());
+        copy(b.toString()); toast("诊断信息已复制");
+        logEx("社区", "I", "复制诊断信息 · 版本 " + appVersion());
+    }
+    private void simpleDialog(String ttl, String msg) {
+        try {
+            new AlertDialog.Builder(this).setTitle(ttl).setMessage(msg)
+                    .setPositiveButton("知道了", null).show();
+        } catch (Throwable t) { toast(msg); }
+    }
+
+    private void renderCommunity(LinearLayout box) {
+        box.addView(communityHero(), lp(0, 12));
+        box.addView(communityQuick(), lp(0, 14));
+        final int pink = 0xFFB8657C, blue = 0xFF5B8DEF,
+                  green = 0xFF3E9B6C, purple = 0xFF9B6CC6, orange = 0xFFD98B3A;
+
+        View[] g1 = {
+            communityRow("\u25ce", pink, "ChmlFrp 官网", "免费内网穿透 · 定价与产品介绍",
+                new View.OnClickListener() { @Override public void onClick(View v) { openUrl("https://www.chmlfrp.net/"); } }),
+            communityRow("\u25c8", blue, "管理面板", "创建 / 管理隧道，查看在线与流量",
+                new View.OnClickListener() { @Override public void onClick(View v) { openUrl("https://panel.chmlfrp.net/"); } }),
+            communityRow("\u25a4", green, "使用文档", "官网首页点「使用文档」，三步上手",
+                new View.OnClickListener() { @Override public void onClick(View v) { openUrl("https://www.chmlfrp.net/"); } }),
+            communityRow("\u25c9", purple, "Cpolar 控制台", "获取 authtoken / 查看在线隧道",
+                new View.OnClickListener() { @Override public void onClick(View v) { openUrl("https://dashboard.cpolar.com/get-started"); } }),
+            communityRow("\u2318", orange, "开源仓库", "源码与每次更新的完整说明",
+                new View.OnClickListener() { @Override public void onClick(View v) { openUrl("https://github.com/lyu323/chmlfrp-launcher"); } })
+        };
+        communityGroup(box, "官方入口", "5 个", g1);
+
+        View[] g2 = {
+            communityRow("\u2726", pink, "QQ 交流群", "原生唤起 QQ，未安装自动回退浏览器",
+                new View.OnClickListener() { @Override public void onClick(View v) { openQq(); } }),
+            communityRow("\u29c9", blue, "复制群链接", "把加群落地页复制到剪贴板",
+                new View.OnClickListener() { @Override public void onClick(View v) {
+                    copy(QqHelper.QQ_LANDING_DEFAULT); toast("群链接已复制");
+                    logEx("社区", "I", "复制 QQ 群落地页");
+                } }),
+            communityRow("\u25a6", green, "微信社区", "官网底部扫码加入交流群",
+                new View.OnClickListener() { @Override public void onClick(View v) { openUrl("https://www.chmlfrp.net/"); } }),
+            communityRow("\u2713", purple, "社区公约", "合规使用 · 不暴露敏感服务 · 不滥用节点",
+                new View.OnClickListener() { @Override public void onClick(View v) {
+                    simpleDialog("社区公约",
+                        "1. 遵守法律法规，杜绝违法内容；\n"
+                      + "2. 不要在公网暴露敏感服务，务必设置高强度密码；\n"
+                      + "3. 不滥用免费节点、不扫描或攻击他人服务；\n"
+                      + "4. 官网会封禁违规黑名单 IP，客户端不能替服务端解封；\n"
+                      + "5. 遇到问题先导出日志，再到交流群反馈。");
+                } })
+        };
+        communityGroup(box, "交流社区", "4 项", g2);
+
+        View[] g3 = {
+            communityRow("\u2197", blue, "复制公网地址", "复制当前隧道的 https:// 连接地址",
+                new View.OnClickListener() { @Override public void onClick(View v) {
+                    String l = firstPublicLink();
+                    if (l.length() == 0) { toast("当前没有可用的公网域名"); return; }
+                    copy(l); toast("已复制：" + l);
+                } }),
+            communityRow("\u29c9", pink, "复制诊断信息", "版本 / ROM / 内核 / 链路 / 登录态 一键复制",
+                new View.OnClickListener() { @Override public void onClick(View v) { copyDiag(); } }),
+            communityRow("\u21bb", green, "刷新官方数据", "强制回查隧道与节点状态",
+                new View.OnClickListener() { @Override public void onClick(View v) { forceRefreshOfficial(); } }),
+            communityRow("\u25a4", orange, "导出运行日志", "保存到本机私有目录 log-export.txt",
+                new View.OnClickListener() { @Override public void onClick(View v) { exportLog(); } }),
+            communityRow("\u2715", 0xFFC05A76, "清空运行日志", "含内核日志，二次确认后清除",
+                new View.OnClickListener() { @Override public void onClick(View v) {
+                    new AlertDialog.Builder(MainActivity.this).setTitle("清空运行日志")
+                        .setMessage("将删除 runtime.log 及内核日志，用于排查问题的记录会一并清除。确定继续？")
+                        .setPositiveButton("清空", new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d, int w) {
+                                clearLog(); toast("运行日志已清空");
+                            }
+                        }).setNegativeButton("取消", null).show();
+                } }),
+            communityRow("\u26a1", purple, "一键放行电池", "让前台服务在后台不被系统冻结",
+                new View.OnClickListener() { @Override public void onClick(View v) {
+                    RomCompat.requestBattery(MainActivity.this);
+                    toast("在系统弹窗里选「允许」");
+                    logEx("社区", "I", "请求电池优化白名单 · " + RomCompat.rom());
+                } })
+        };
+        communityGroup(box, "实用工具", "6 项", g3);
+
+        View[] g4 = {
+            communityRow("\u2139", pink, "当前版本", "v" + appVersion() + "  ·  " + RomCompat.rom(), null),
+            communityRow("\u2699", blue, "内核适配", kernelDiag(), null),
+            communityRow("\u25c9", green, "链路真相", LinkTruth.diag(this, "chmlfrp", "chmlfrp"), null),
+            communityRow("\u26a0", orange, "免责声明", "本工具仅做内网穿透展示，请合规使用",
+                new View.OnClickListener() { @Override public void onClick(View v) {
+                    simpleDialog("免责声明",
+                        "本客户端只负责同步官方隧道状态、本地探活与展示，不提供穿透服务端能力。\n\n"
+                      + "隧道「在线」与是否放行由 ChmlFrp / Cpolar 服务端判定；"
+                      + "官网亦说明会封禁违规黑名单 IP，客户端不能替服务端解封或改状态。\n\n"
+                      + "请自行做好访问控制与数据备份，勿在公网暴露敏感服务。");
+                } })
+        };
+        communityGroup(box, "关于", "4 项", g4);
+        TextView foot = sub("社区入口均为官方公开地址 · 所有动作只在本机执行，不上传任何凭据。", 10);
+        foot.setSingleLine(false); foot.setGravity(Gravity.CENTER);
+        box.addView(foot, lp(0, 16));
+    }
+
+    private void renderUnknown(LinearLayout box) {
+        LinearLayout u = new LinearLayout(this);
+        u.setOrientation(LinearLayout.VERTICAL);
+        u.setGravity(Gravity.CENTER_HORIZONTAL);
+        u.setPadding(dp(12), dp(34), dp(12), dp(20));
+        TextView orb = new TextView(this);
+        orb.setText("?"); orb.setTextSize(38); orb.setGravity(Gravity.CENTER);
+        orb.setTextColor(ACCENT);
+        GradientDrawable og = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xFFFFE7EF, 0xFFFFFFFF});
+        og.setShape(GradientDrawable.OVAL); og.setStroke(dp(2), 0xFFE9C7D2);
+        orb.setBackground(og);
+        u.addView(orb, new LinearLayout.LayoutParams(dp(96), dp(96)));
+        TextView h = title("未知", 22, true);
+        h.setGravity(Gravity.CENTER);
+        u.addView(h, lp(0, 20));
+        TextView d = sub("这个功能还没做出来，先给你留个位置。\n后续版本会在这里补齐。", 12);
+        d.setGravity(Gravity.CENTER); d.setSingleLine(false);
+        u.addView(d, lp(0, 8));
+        TextView pill = new TextView(this);
+        pill.setText("\u656c\u8bf7\u671f\u5f85"); pill.setTextSize(12);
+        pill.setTextColor(Color.WHITE); pill.setGravity(Gravity.CENTER);
+        pill.setPadding(dp(20), dp(9), dp(20), dp(9));
+        GradientDrawable pg = new GradientDrawable();
+        pg.setColor(ACCENT); pg.setCornerRadius(dp(20));
+        pill.setBackground(pg);
+        pill.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { toast("敬请期待 · 有想法欢迎在社区里提"); }
+        });
+        u.addView(pill, lp(0, 16));
+        int[] ws = {dp(220), dp(176), dp(200)};
+        for (int i = 0; i < ws.length; i++) {
+            View sk = new View(this);
+            GradientDrawable sg2 = new GradientDrawable();
+            sg2.setColor(0xFFF6E7EC); sg2.setCornerRadius(dp(8));
+            sk.setBackground(sg2);
+            LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(ws[i], dp(12));
+            sp.topMargin = dp(10);
+            u.addView(sk, sp);
+        }
+        TextView ver = sub("当前版本 v" + appVersion(), 10);
+        ver.setGravity(Gravity.CENTER);
+        u.addView(ver, lp(0, 22));
+        box.addView(u, lp(0, 6));
+    }
+
     private void renderTools() {
-        if (toolsBoxV == null) return;
-        toolsBoxV.removeAllViews();
-        toolsBoxV.addView(title("功能", 22, true), lp(0, 0));
-        toolsBoxV.addView(hair(12));
+        if (toolsRootV == null) return;
+        toolsRootV.removeAllViews();
+        toolsRootV.addView(buildToolsNav(), lp(0, 2));
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        toolsRootV.addView(page, lp(0, 10));
+        if (toolsTab == 1) { renderCommunity(page); return; }
+        if (toolsTab == 2) { renderUnknown(page); return; }
+        toolsBoxV = page;
         try {
             webPort = sp.getInt("webPort", 8080);
             webTitle = sp.getString("webTitle", "我的内置网站");
@@ -2025,6 +2428,7 @@ public class MainActivity extends Activity {
             if (net.lyu323.chmlfrp.BuiltinWeb.isRunning()) webPort = net.lyu323.chmlfrp.BuiltinWeb.port();
         } catch (Throwable ignored) {}
         final boolean run = net.lyu323.chmlfrp.BuiltinWeb.isRunning();
+        toolsBoxV.addView(webOverview(), lp(0, 12));
 
         TextView h1 = title("内置网站", 14, true); h1.setTextColor(ACCENT);
         toolsBoxV.addView(h1, lp(0, 16));
